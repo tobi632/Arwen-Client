@@ -13,10 +13,10 @@ public abstract class EntityHitboxMixin {
 	@Inject(method = "getTargetingMargin", at = @At("RETURN"), cancellable = true)
 	private void arwen$expandTargetingMargin(CallbackInfoReturnable<Float> cir) {
 		Entity self = (Entity) (Object) this;
-		if (!ArwenClientMod.hitboxEnabled || ArwenClientMod.hitboxSize <= 0.0 || !(self instanceof LivingEntity)) {
+		if (!ArwenClientMod.hitboxEnabled || !(self instanceof LivingEntity)) {
 			return;
 		}
-		float extra = (float) (ArwenClientMod.hitboxSize * 0.25);
+		float extra = (float) (ArwenClientMod.getEffectiveHitboxSize() * 0.25);
 		cir.setReturnValue(cir.getReturnValue() + extra);
 	}
 }

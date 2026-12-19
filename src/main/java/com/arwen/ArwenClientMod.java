@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.minecraft.block.entity.BlockEntity;
@@ -17,6 +18,7 @@ import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.client.render.BufferRenderer;
+import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.client.render.Tessellator;
 import net.minecraft.client.render.VertexFormat;
 import net.minecraft.client.render.VertexFormats;
@@ -31,7 +33,10 @@ import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.ChunkPos;
+import net.minecraft.util.math.ChunkSectionPos;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.Heightmap;
+import net.minecraft.world.chunk.ChunkStatus;
 import net.minecraft.world.chunk.WorldChunk;
 import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
@@ -49,8 +54,17 @@ public class ArwenClientMod implements ClientModInitializer {
 	public static boolean chestEspEnabled = false;
 	public static boolean playerEspEnabled = false;
 	public static boolean hitboxEnabled = false;
+	public static boolean minimapEnabled = true;
 	public static double hitboxSize = 1.00;
 	private static Double previousGamma = null;
+
+	// Mini harita önbelleği (FPS koruması için 3 tick'te bir yenilenir)
+	private static final int MAP_SIZE = 72;
+	private static final int MAP_RADIUS = MAP_SIZE / 2;
+	private static final int[] cachedMapColors = new int[MAP_SIZE * MAP_SIZE];
+	private static int lastMapCenterX = Integer.MIN_VALUE;
+	private static int lastMapCenterZ = Integer.MIN_VALUE;
+	private static int mapTickCounter = 0;
 
 	@Override
 	public void onInitializeClient() {
@@ -68,9 +82,11 @@ public class ArwenClientMod implements ClientModInitializer {
 				}
 			}
 			applyFullbright(client);
+			updateMinimapCache(client);
 		});
 
 		WorldRenderEvents.AFTER_ENTITIES.register(this::renderThroughWalls);
+		HudRenderCallback.EVENT.register(this::renderMinimapHud);
 	}
 
 	public static void setHitboxSize(double value) {
@@ -130,6 +146,106 @@ public class ArwenClientMod implements ClientModInitializer {
 		}
 	}
 
+	private static void updateMinimapCache(MinecraftClient client) {
+		if (!minimapEnabled || client.world == null || client.player == null) {
+			return;
+		}
+		mapTickCounter++;
+		int px = client.player.getBlockX();
+		int pz = client.player.getBlockZ();
+		if (mapTickCounter % 3 != 0 && px == lastMapCenterX && pz == lastMapCenterZ) {
+			return;
+		}
+		lastMapCenterX = px;
+		lastMapCenterZ = pz;
+
+		BlockPos.Mutable pos = new BlockPos.Mutable();
+		for (int dz = -MAP_RADIUS; dz < MAP_RADIUS; dz++) {
+			for (int dx = -MAP_RADIUS; dx < MAP_RADIUS; dx++) {
+				int idx = (dz + MAP_RADIUS) * MAP_SIZE + (dx + MAP_RADIUS);
+				int wx = px + dx;
+				int wz = pz + dz;
+				var chunk = client.world.getChunk(
+						ChunkSectionPos.getSectionCoord(wx),
+						ChunkSectionPos.getSectionCoord(wz),
+						ChunkStatus.FULL,
+						false
+				);
+				if (chunk == null) {
+					cachedMapColors[idx] = 0;
+					continue;
+				}
+				int topY = chunk.sampleHeightmap(Heightmap.Type.WORLD_SURFACE, wx & 15, wz & 15);
+				pos.set(wx, Math.max(client.world.getBottomY(), topY - 1), wz);
+				int color = client.world.getBlockState(pos).getMapColor(client.world, pos).color;
+				cachedMapColors[idx] = color == 0 ? 0 : (0xFF000000 | color);
+			}
+		}
+	}
+
+	private void renderMinimapHud(DrawContext context, RenderTickCounter tickCounter) {
+		MinecraftClient client = MinecraftClient.getInstance();
+		if (!minimapEnabled || client.world == null || client.player == null || client.options.hudHidden) {
+			return;
+		}
+
+		int x0 = 8;
+		int y0 = 8;
+		context.fill(x0 - 2, y0 - 2, x0 + MAP_SIZE + 2, y0 + MAP_SIZE + 2, 0xCC0B0E14);
+
+		for (int row = 0; row < MAP_SIZE; row++) {
+			int y = y0 + row;
+			int rowOffset = row * MAP_SIZE;
+			for (int col = 0; col < MAP_SIZE; col++) {
+				int argb = cachedMapColors[rowOffset + col];
+				if (argb != 0) {
+					context.fill(x0 + col, y, x0 + col + 1, y + 1, argb);
+				}
+			}
+		}
+
+		int cx = x0 + MAP_RADIUS;
+		int cz = y0 + MAP_RADIUS;
+
+		// Sandıklar (sarı nokta)
+		if (chestEspEnabled) {
+			int chunkRadius = 3;
+			ChunkPos center = client.player.getChunkPos();
+			for (int cxChunk = center.x - chunkRadius; cxChunk <= center.x + chunkRadius; cxChunk++) {
+				for (int czChunk = center.z - chunkRadius; czChunk <= center.z + chunkRadius; czChunk++) {
+					WorldChunk chunk = client.world.getChunkManager().getWorldChunk(cxChunk, czChunk, false);
+					if (chunk == null) {
+						continue;
+					}
+					for (BlockEntity be : chunk.getBlockEntities().values()) {
+						if (be instanceof ChestBlockEntity || be instanceof EnderChestBlockEntity) {
+							int dx = be.getPos().getX() - client.player.getBlockX();
+							int dz = be.getPos().getZ() - client.player.getBlockZ();
+							if (Math.abs(dx) < MAP_RADIUS && Math.abs(dz) < MAP_RADIUS) {
+								context.fill(cx + dx - 1, cz + dz - 1, cx + dx + 1, cz + dz + 1, 0xFFFFD60A);
+							}
+						}
+					}
+				}
+			}
+		}
+
+		// Yakındaki oyuncular (kırmızı nokta)
+		for (PlayerEntity other : client.world.getPlayers()) {
+			if (other == client.player) {
+				continue;
+			}
+			int dx = (int) Math.round(other.getX() - client.player.getX());
+			int dz = (int) Math.round(other.getZ() - client.player.getZ());
+			if (Math.abs(dx) < MAP_RADIUS && Math.abs(dz) < MAP_RADIUS) {
+				context.fill(cx + dx - 1, cz + dz - 1, cx + dx + 2, cz + dz + 2, 0xFFFF3B4A);
+			}
+		}
+
+		// Merkez oyuncu (beyaz)
+		context.fill(cx - 2, cz - 2, cx + 2, cz + 2, 0xFFFFFFFF);
+	}
+
 	private void renderThroughWalls(WorldRenderContext context) {
 		MinecraftClient client = MinecraftClient.getInstance();
 		ClientWorld world = client.world;
@@ -169,11 +285,12 @@ public class ArwenClientMod implements ClientModInitializer {
 			if (entity.squaredDistanceTo(client.player) > 128.0 * 128.0) {
 				continue;
 			}
+			Box baseBox = entity.getBoundingBox();
 			if (playerEspEnabled && entity instanceof PlayerEntity) {
-				playerBoxes.add(entity.getBoundingBox());
+				playerBoxes.add(baseBox);
 			}
 			if (hitboxEnabled && hitboxSize > 0.0 && entity instanceof LivingEntity) {
-				hitBoxes.add(getExpandedHitbox(entity, entity.getBoundingBox()));
+				hitBoxes.add(getExpandedHitbox(entity, baseBox));
 			}
 		}
 
@@ -259,8 +376,8 @@ public class ArwenClientMod implements ClientModInitializer {
 		@Override
 		protected void init() {
 			int gap = 6;
-			int btnW = Math.min(105, (this.width - 36 - gap * 3) / 4);
-			int totalW = btnW * 4 + gap * 3;
+			int btnW = Math.min(100, (this.width - 36 - gap * 4) / 5);
+			int totalW = btnW * 5 + gap * 4;
 			int startX = (this.width - totalW) / 2;
 			int y = this.height / 2 - 26;
 
@@ -295,6 +412,14 @@ public class ArwenClientMod implements ClientModInitializer {
 						btn.setMessage(getHitboxToggleLabel());
 					}
 			).dimensions(startX + (btnW + gap) * 3, y, btnW, 24).build());
+
+			this.addDrawableChild(ButtonWidget.builder(
+					getMinimapLabel(),
+					btn -> {
+						minimapEnabled = !minimapEnabled;
+						btn.setMessage(getMinimapLabel());
+					}
+			).dimensions(startX + (btnW + gap) * 4, y, btnW, 24).build());
 
 			sliderW = Math.min(260, this.width - 80);
 			sliderX = (this.width - sliderW) / 2;
@@ -365,6 +490,10 @@ public class ArwenClientMod implements ClientModInitializer {
 
 		private static Text getHitboxToggleLabel() {
 			return Text.literal("Hitbox: " + (hitboxEnabled ? "Açık" : "Kapalı"));
+		}
+
+		private static Text getMinimapLabel() {
+			return Text.literal("Harita: " + (minimapEnabled ? "Açık" : "Kapalı"));
 		}
 
 		private static Text getHitboxValueLabel() {

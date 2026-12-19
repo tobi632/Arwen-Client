@@ -3,17 +3,36 @@ package com.arwen;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.block.entity.ChestBlockEntity;
+import net.minecraft.block.entity.EnderChestBlockEntity;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.client.world.ClientWorld;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.text.Text;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.ChunkPos;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.chunk.WorldChunk;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 public class ArwenClientMod implements ClientModInitializer {
@@ -22,6 +41,8 @@ public class ArwenClientMod implements ClientModInitializer {
 
 	private static KeyBinding menuKey;
 	public static boolean fullbrightEnabled = false;
+	public static boolean chestEspEnabled = false;
+	public static boolean playerEspEnabled = false;
 	public static boolean hitboxEnabled = false;
 	public static double hitboxSize = 1.00;
 	private static Double previousGamma = null;
@@ -43,6 +64,8 @@ public class ArwenClientMod implements ClientModInitializer {
 			}
 			applyFullbright(client);
 		});
+
+		WorldRenderEvents.AFTER_ENTITIES.register(this::renderEspAndHitboxes);
 	}
 
 	public static void setHitboxSize(double value) {
@@ -55,6 +78,14 @@ public class ArwenClientMod implements ClientModInitializer {
 			next = MIN_HITBOX;
 		}
 		setHitboxSize(next);
+	}
+
+	public static Box getExpandedHitbox(Entity entity, Box original) {
+		if (!hitboxEnabled || hitboxSize <= 0.0 || entity == null || !(entity instanceof LivingEntity)) {
+			return original;
+		}
+		double expand = hitboxSize / 2.0;
+		return original.expand(expand, expand, expand);
 	}
 
 	private static void applyFullbright(MinecraftClient client) {
@@ -89,6 +120,120 @@ public class ArwenClientMod implements ClientModInitializer {
 		}
 	}
 
+	private void renderEspAndHitboxes(WorldRenderContext context) {
+		MinecraftClient client = MinecraftClient.getInstance();
+		ClientWorld world = client.world;
+		VertexConsumerProvider consumers = context.consumers();
+		if (world == null || client.player == null || context.matrixStack() == null || consumers == null) {
+			return;
+		}
+
+		List<Box> chestBoxes = new ArrayList<>();
+		if (chestEspEnabled) {
+			int radius = 4;
+			ChunkPos center = client.player.getChunkPos();
+			for (int cx = center.x - radius; cx <= center.x + radius; cx++) {
+				for (int cz = center.z - radius; cz <= center.z + radius; cz++) {
+					WorldChunk chunk = world.getChunkManager().getWorldChunk(cx, cz, false);
+					if (chunk == null) {
+						continue;
+					}
+					for (BlockEntity be : chunk.getBlockEntities().values()) {
+						if (be instanceof ChestBlockEntity || be instanceof EnderChestBlockEntity) {
+							BlockPos pos = be.getPos();
+							chestBoxes.add(new Box(
+									pos.getX() + 0.06, pos.getY(), pos.getZ() + 0.06,
+									pos.getX() + 0.94, pos.getY() + 0.88, pos.getZ() + 0.94
+							));
+						}
+					}
+				}
+			}
+		}
+
+		List<Box> playerBoxes = new ArrayList<>();
+		List<Box> hitBoxes = new ArrayList<>();
+		for (Entity entity : world.getEntities()) {
+			if (entity == client.player) {
+				continue;
+			}
+			if (entity.squaredDistanceTo(client.player) > 128.0 * 128.0) {
+				continue;
+			}
+			if (playerEspEnabled && entity instanceof PlayerEntity) {
+				playerBoxes.add(entity.getBoundingBox());
+			}
+			if (hitboxEnabled && hitboxSize > 0.0 && entity instanceof LivingEntity) {
+				hitBoxes.add(getExpandedHitbox(entity, entity.getBoundingBox()));
+			}
+		}
+
+		if (chestBoxes.isEmpty() && playerBoxes.isEmpty() && hitBoxes.isEmpty()) {
+			return;
+		}
+
+		Vec3d cam = context.camera().getPos();
+		var matrices = context.matrixStack();
+		matrices.push();
+		matrices.translate(-cam.x, -cam.y, -cam.z);
+
+		VertexConsumer vc = consumers.getBuffer(RenderLayer.getLines());
+		var entry = matrices.peek();
+
+		// Sandık ESP: sarı
+		for (Box box : chestBoxes) {
+			drawBox(entry, vc, box, 1.0f, 0.85f, 0.1f, 0.95f);
+		}
+		// İnsan ESP: kırmızı/pembe
+		for (Box box : playerBoxes) {
+			drawBox(entry, vc, box, 1.0f, 0.25f, 0.35f, 0.95f);
+		}
+		// Hitbox (Meteor tarzı genişletilmiş kutu): yeşil
+		for (Box box : hitBoxes) {
+			drawBox(entry, vc, box, 0.2f, 0.95f, 0.45f, 0.95f);
+		}
+
+		matrices.pop();
+	}
+
+	private static void drawBox(net.minecraft.client.util.math.MatrixStack.Entry entry,
+								VertexConsumer vc, Box b, float r, float g, float bCol, float a) {
+		float x1 = (float) b.minX, y1 = (float) b.minY, z1 = (float) b.minZ;
+		float x2 = (float) b.maxX, y2 = (float) b.maxY, z2 = (float) b.maxZ;
+
+		edge(entry, vc, x1, y1, z1, x2, y1, z1, r, g, bCol, a);
+		edge(entry, vc, x2, y1, z1, x2, y1, z2, r, g, bCol, a);
+		edge(entry, vc, x2, y1, z2, x1, y1, z2, r, g, bCol, a);
+		edge(entry, vc, x1, y1, z2, x1, y1, z1, r, g, bCol, a);
+
+		edge(entry, vc, x1, y2, z1, x2, y2, z1, r, g, bCol, a);
+		edge(entry, vc, x2, y2, z1, x2, y2, z2, r, g, bCol, a);
+		edge(entry, vc, x2, y2, z2, x1, y2, z2, r, g, bCol, a);
+		edge(entry, vc, x1, y2, z2, x1, y2, z1, r, g, bCol, a);
+
+		edge(entry, vc, x1, y1, z1, x1, y2, z1, r, g, bCol, a);
+		edge(entry, vc, x2, y1, z1, x2, y2, z1, r, g, bCol, a);
+		edge(entry, vc, x2, y1, z2, x2, y2, z2, r, g, bCol, a);
+		edge(entry, vc, x1, y1, z2, x1, y2, z2, r, g, bCol, a);
+	}
+
+	private static void edge(net.minecraft.client.util.math.MatrixStack.Entry entry,
+							 VertexConsumer vc,
+							 float x1, float y1, float z1,
+							 float x2, float y2, float z2,
+							 float r, float g, float b, float a) {
+		float dx = x2 - x1;
+		float dy = y2 - y1;
+		float dz = z2 - z1;
+		float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+		if (len < 1e-5f) {
+			return;
+		}
+		float nx = dx / len, ny = dy / len, nz = dz / len;
+		vc.vertex(entry, x1, y1, z1).color(r, g, b, a).normal(entry, nx, ny, nz);
+		vc.vertex(entry, x2, y2, z2).color(r, g, b, a).normal(entry, nx, ny, nz);
+	}
+
 	private static final class ArwenMenuScreen extends Screen {
 		private int bgTicks = 0;
 		private int sliderX;
@@ -104,9 +249,9 @@ public class ArwenClientMod implements ClientModInitializer {
 
 		@Override
 		protected void init() {
-			int gap = 8;
-			int btnW = Math.min(140, (this.width - 40 - gap) / 2);
-			int totalW = btnW * 2 + gap;
+			int gap = 6;
+			int btnW = Math.min(105, (this.width - 36 - gap * 3) / 4);
+			int totalW = btnW * 4 + gap * 3;
 			int startX = (this.width - totalW) / 2;
 			int y = this.height / 2 - 26;
 
@@ -119,12 +264,28 @@ public class ArwenClientMod implements ClientModInitializer {
 			).dimensions(startX, y, btnW, 24).build());
 
 			this.addDrawableChild(ButtonWidget.builder(
+					getChestEspLabel(),
+					btn -> {
+						chestEspEnabled = !chestEspEnabled;
+						btn.setMessage(getChestEspLabel());
+					}
+			).dimensions(startX + (btnW + gap), y, btnW, 24).build());
+
+			this.addDrawableChild(ButtonWidget.builder(
+					getPlayerEspLabel(),
+					btn -> {
+						playerEspEnabled = !playerEspEnabled;
+						btn.setMessage(getPlayerEspLabel());
+					}
+			).dimensions(startX + (btnW + gap) * 2, y, btnW, 24).build());
+
+			this.addDrawableChild(ButtonWidget.builder(
 					getHitboxToggleLabel(),
 					btn -> {
 						hitboxEnabled = !hitboxEnabled;
 						btn.setMessage(getHitboxToggleLabel());
 					}
-			).dimensions(startX + btnW + gap, y, btnW, 24).build());
+			).dimensions(startX + (btnW + gap) * 3, y, btnW, 24).build());
 
 			sliderW = Math.min(260, this.width - 80);
 			sliderX = (this.width - sliderW) / 2;
@@ -183,6 +344,14 @@ public class ArwenClientMod implements ClientModInitializer {
 
 		private static Text getFullbrightLabel() {
 			return Text.literal("Fullbright: " + (fullbrightEnabled ? "Açık" : "Kapalı"));
+		}
+
+		private static Text getChestEspLabel() {
+			return Text.literal("Sandık ESP: " + (chestEspEnabled ? "Açık" : "Kapalı"));
+		}
+
+		private static Text getPlayerEspLabel() {
+			return Text.literal("İnsan ESP: " + (playerEspEnabled ? "Açık" : "Kapalı"));
 		}
 
 		private static Text getHitboxToggleLabel() {

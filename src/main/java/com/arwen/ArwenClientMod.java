@@ -509,5 +509,51 @@ public class ArwenClientMod implements ClientModInitializer {
 		}
 
 		private static Text getMinimapLabel() {
-			return Text.literal("Map:" + (minimapEnabled ? "ON" : "
-			
+			return Text.literal("Map:" + (minimapEnabled ? "ON" : "OFF"));
+		}
+
+		private static Text getFlyLabel() {
+			return Text.literal("Fly:" + (flyEnabled ? "ON" : "OFF"));
+		}
+
+		private static Text getHitboxValueLabel() {
+			return Text.literal(String.format(Locale.US, "Hitbox Sınır: %.2f / 10.00 (Tıkla)", hitboxSize));
+		}
+
+		@Override
+		public void tick() {
+			super.tick();
+			bgTicks++;
+		}
+
+		@Override
+		public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+			VideoBackground.render(context, this.width, this.height, bgTicks);
+			context.drawCenteredTextWithShadow(
+					this.textRenderer,
+					this.title,
+					this.width / 2,
+					this.height / 2 - 54,
+					0xFFFFFF
+			);
+
+			context.fill(sliderX, sliderY, sliderX + sliderW, sliderY + sliderH, 0xCC1E2430);
+			int fillW = (int) Math.round((hitboxSize / MAX_HITBOX) * sliderW);
+			context.fill(sliderX, sliderY, sliderX + fillW, sliderY + sliderH, 0xFF34C759);
+			context.drawCenteredTextWithShadow(
+					this.textRenderer,
+					Text.literal(String.format(Locale.US, "Sınır: %.2f", hitboxSize)),
+					sliderX + sliderW / 2,
+					sliderY + 6,
+					0xFFFFFF
+			);
+
+			super.render(context, mouseX, mouseY, delta);
+		}
+
+		@Override
+		public boolean shouldPause() {
+			return false;
+		}
+	}
+}

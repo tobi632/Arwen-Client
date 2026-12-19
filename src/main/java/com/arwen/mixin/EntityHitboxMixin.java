@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(Entity.class)
 public abstract class EntityHitboxMixin {
-	@Inject(method = "getTargetingMargin", at = @At("RETURN"), cancellable = true)
+	@Inject(method = "getTargetingMargin()F", at = @At("RETURN"), cancellable = true, require = 0)
 	private void arwen$expandTargetingMargin(CallbackInfoReturnable<Float> cir) {
 		Entity self = (Entity) (Object) this;
 		if (!ArwenClientMod.hitboxEnabled || !(self instanceof LivingEntity)) {

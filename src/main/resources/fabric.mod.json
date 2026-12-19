@@ -10,9 +10,6 @@
       "com.arwen.ArwenClientMod"
     ]
   },
-  "mixins": [
-    "arwen-client.mixins.json"
-  ],
   "depends": {
     "fabricloader": ">=0.16.9",
     "minecraft": "~1.21.4",

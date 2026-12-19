@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "arwen-client",
+  "version": "${version}",
+  "name": "ArwenClient",
+  "description": "Fabric 1.21.4 client mod with Right Shift menu.",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.arwen.ArwenClientMod"
+    ]
+  },
+  "mixins": [
+    "arwen-client.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.9",
+    "minecraft": "~1.21.4",
+    "java": ">=21"
+  }
+}

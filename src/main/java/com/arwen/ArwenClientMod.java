@@ -1,5 +1,6 @@
 package com.arwen;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -9,13 +10,16 @@ import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.ChestBlockEntity;
 import net.minecraft.block.entity.EnderChestBlockEntity;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gl.ShaderProgramKeys;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.client.render.BufferBuilder;
+import net.minecraft.client.render.BufferRenderer;
+import net.minecraft.client.render.Tessellator;
+import net.minecraft.client.render.VertexFormat;
+import net.minecraft.client.render.VertexFormats;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.Entity;
@@ -29,6 +33,7 @@ import net.minecraft.util.math.Box;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.chunk.WorldChunk;
+import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
@@ -65,7 +70,7 @@ public class ArwenClientMod implements ClientModInitializer {
 			applyFullbright(client);
 		});
 
-		WorldRenderEvents.AFTER_ENTITIES.register(this::renderEspAndHitboxes);
+		WorldRenderEvents.AFTER_ENTITIES.register(this::renderThroughWalls);
 	}
 
 	public static void setHitboxSize(double value) {
@@ -84,8 +89,13 @@ public class ArwenClientMod implements ClientModInitializer {
 		if (!hitboxEnabled || hitboxSize <= 0.0 || entity == null || !(entity instanceof LivingEntity)) {
 			return original;
 		}
-		double expand = hitboxSize / 2.0;
-		return original.expand(expand, expand, expand);
+		MinecraftClient client = MinecraftClient.getInstance();
+		if (client.player != null && entity == client.player) {
+			return original;
+		}
+		double xz = hitboxSize * 0.5;
+		double y = Math.min(hitboxSize * 0.25, 1.5);
+		return original.expand(xz, y, xz);
 	}
 
 	private static void applyFullbright(MinecraftClient client) {
@@ -120,17 +130,16 @@ public class ArwenClientMod implements ClientModInitializer {
 		}
 	}
 
-	private void renderEspAndHitboxes(WorldRenderContext context) {
+	private void renderThroughWalls(WorldRenderContext context) {
 		MinecraftClient client = MinecraftClient.getInstance();
 		ClientWorld world = client.world;
-		VertexConsumerProvider consumers = context.consumers();
-		if (world == null || client.player == null || context.matrixStack() == null || consumers == null) {
+		if (world == null || client.player == null || context.matrixStack() == null) {
 			return;
 		}
 
 		List<Box> chestBoxes = new ArrayList<>();
 		if (chestEspEnabled) {
-			int radius = 4;
+			int radius = 5;
 			ChunkPos center = client.player.getChunkPos();
 			for (int cx = center.x - radius; cx <= center.x + radius; cx++) {
 				for (int cz = center.z - radius; cz <= center.z + radius; cz++) {
@@ -176,62 +185,62 @@ public class ArwenClientMod implements ClientModInitializer {
 		var matrices = context.matrixStack();
 		matrices.push();
 		matrices.translate(-cam.x, -cam.y, -cam.z);
+		Matrix4f matrix = matrices.peek().getPositionMatrix();
 
-		VertexConsumer vc = consumers.getBuffer(RenderLayer.getLines());
-		var entry = matrices.peek();
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		RenderSystem.disableDepthTest();
+		RenderSystem.disableCull();
+		RenderSystem.lineWidth(2.0f);
+		RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
 
-		// Sandık ESP: sarı
+		Tessellator tessellator = Tessellator.getInstance();
+		BufferBuilder buffer = tessellator.begin(VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR);
+
 		for (Box box : chestBoxes) {
-			drawBox(entry, vc, box, 1.0f, 0.85f, 0.1f, 0.95f);
+			addBoxLines(buffer, matrix, box, 1.0f, 0.85f, 0.1f, 0.95f);
 		}
-		// İnsan ESP: kırmızı/pembe
 		for (Box box : playerBoxes) {
-			drawBox(entry, vc, box, 1.0f, 0.25f, 0.35f, 0.95f);
+			addBoxLines(buffer, matrix, box, 1.0f, 0.22f, 0.32f, 0.95f);
 		}
-		// Hitbox (Meteor tarzı genişletilmiş kutu): yeşil
 		for (Box box : hitBoxes) {
-			drawBox(entry, vc, box, 0.2f, 0.95f, 0.45f, 0.95f);
+			addBoxLines(buffer, matrix, box, 0.2f, 0.95f, 0.45f, 0.90f);
 		}
 
+		BufferRenderer.drawWithGlobalProgram(buffer.end());
+
+		RenderSystem.enableCull();
+		RenderSystem.enableDepthTest();
+		RenderSystem.disableBlend();
 		matrices.pop();
 	}
 
-	private static void drawBox(net.minecraft.client.util.math.MatrixStack.Entry entry,
-								VertexConsumer vc, Box b, float r, float g, float bCol, float a) {
+	private static void addBoxLines(BufferBuilder buffer, Matrix4f m, Box b, float r, float g, float bCol, float a) {
 		float x1 = (float) b.minX, y1 = (float) b.minY, z1 = (float) b.minZ;
 		float x2 = (float) b.maxX, y2 = (float) b.maxY, z2 = (float) b.maxZ;
 
-		edge(entry, vc, x1, y1, z1, x2, y1, z1, r, g, bCol, a);
-		edge(entry, vc, x2, y1, z1, x2, y1, z2, r, g, bCol, a);
-		edge(entry, vc, x2, y1, z2, x1, y1, z2, r, g, bCol, a);
-		edge(entry, vc, x1, y1, z2, x1, y1, z1, r, g, bCol, a);
+		line(buffer, m, x1, y1, z1, x2, y1, z1, r, g, bCol, a);
+		line(buffer, m, x2, y1, z1, x2, y1, z2, r, g, bCol, a);
+		line(buffer, m, x2, y1, z2, x1, y1, z2, r, g, bCol, a);
+		line(buffer, m, x1, y1, z2, x1, y1, z1, r, g, bCol, a);
 
-		edge(entry, vc, x1, y2, z1, x2, y2, z1, r, g, bCol, a);
-		edge(entry, vc, x2, y2, z1, x2, y2, z2, r, g, bCol, a);
-		edge(entry, vc, x2, y2, z2, x1, y2, z2, r, g, bCol, a);
-		edge(entry, vc, x1, y2, z2, x1, y2, z1, r, g, bCol, a);
+		line(buffer, m, x1, y2, z1, x2, y2, z1, r, g, bCol, a);
+		line(buffer, m, x2, y2, z1, x2, y2, z2, r, g, bCol, a);
+		line(buffer, m, x2, y2, z2, x1, y2, z2, r, g, bCol, a);
+		line(buffer, m, x1, y2, z2, x1, y2, z1, r, g, bCol, a);
 
-		edge(entry, vc, x1, y1, z1, x1, y2, z1, r, g, bCol, a);
-		edge(entry, vc, x2, y1, z1, x2, y2, z1, r, g, bCol, a);
-		edge(entry, vc, x2, y1, z2, x2, y2, z2, r, g, bCol, a);
-		edge(entry, vc, x1, y1, z2, x1, y2, z2, r, g, bCol, a);
+		line(buffer, m, x1, y1, z1, x1, y2, z1, r, g, bCol, a);
+		line(buffer, m, x2, y1, z1, x2, y2, z1, r, g, bCol, a);
+		line(buffer, m, x2, y1, z2, x2, y2, z2, r, g, bCol, a);
+		line(buffer, m, x1, y1, z2, x1, y2, z2, r, g, bCol, a);
 	}
 
-	private static void edge(net.minecraft.client.util.math.MatrixStack.Entry entry,
-							 VertexConsumer vc,
+	private static void line(BufferBuilder buffer, Matrix4f m,
 							 float x1, float y1, float z1,
 							 float x2, float y2, float z2,
 							 float r, float g, float b, float a) {
-		float dx = x2 - x1;
-		float dy = y2 - y1;
-		float dz = z2 - z1;
-		float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
-		if (len < 1e-5f) {
-			return;
-		}
-		float nx = dx / len, ny = dy / len, nz = dz / len;
-		vc.vertex(entry, x1, y1, z1).color(r, g, b, a).normal(entry, nx, ny, nz);
-		vc.vertex(entry, x2, y2, z2).color(r, g, b, a).normal(entry, nx, ny, nz);
+		buffer.vertex(m, x1, y1, z1).color(r, g, b, a);
+		buffer.vertex(m, x2, y2, z2).color(r, g, b, a);
 	}
 
 	private static final class ArwenMenuScreen extends Screen {

@@ -1,10 +1,8 @@
 {
-  "required": true,
+  "required": false,
   "package": "com.arwen.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": [
-    "EntityHitboxMixin"
-  ],
+  "client": [],
   "injectors": {
     "defaultRequire": 1
   }

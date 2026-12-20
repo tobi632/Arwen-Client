@@ -52,6 +52,16 @@ public class ArwenGuiScreen extends Screen {
 
         y += 26;
         addDrawableChild(ButtonWidget.builder(
+                Text.literal("Golgeleri Kapat: " + (cfg.disableEntityShadows ? "ACIK" : "KAPALI")),
+                btn -> {
+                    cfg.disableEntityShadows = !cfg.disableEntityShadows;
+                    btn.setMessage(Text.literal("Golgeleri Kapat: " + (cfg.disableEntityShadows ? "ACIK" : "KAPALI")));
+                    cfg.save();
+                    FpsOptimizer.apply(mc);
+                }).dimensions(centerX, y, 200, 20).build());
+
+        y += 26;
+        addDrawableChild(ButtonWidget.builder(
                 Text.literal("Geri"),
                 btn -> this.close()
         ).dimensions(centerX, y, 200, 20).build());
@@ -59,7 +69,6 @@ public class ArwenGuiScreen extends Screen {
 
     @Override
     public void close() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        mc.setScreen(this.parent);
+        MinecraftClient.getInstance().setScreen(this.parent);
     }
 }

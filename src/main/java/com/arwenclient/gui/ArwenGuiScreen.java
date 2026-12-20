@@ -2,6 +2,7 @@ package com.arwenclient.gui;
 
 import com.arwenclient.config.ArwenConfig;
 import com.arwenclient.module.render.FpsOptimizer;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.Text;
@@ -17,45 +18,36 @@ public class ArwenGuiScreen extends Screen {
     @Override
     protected void init() {
         ArwenConfig cfg = ArwenConfig.get();
+        MinecraftClient mc = MinecraftClient.getInstance();
         int centerX = this.width / 2 - 100;
         int y = this.height / 4;
 
         addDrawableChild(ButtonWidget.builder(
-                Text.literal("ElytraTarget: " + (cfg.elytraTargetEnabled ? "AÇIK" : "KAPALI")),
+                Text.literal("ElytraTarget: " + (cfg.elytraTargetEnabled ? "ACIK" : "KAPALI")),
                 btn -> {
                     cfg.elytraTargetEnabled = !cfg.elytraTargetEnabled;
-                    btn.setMessage(Text.literal("ElytraTarget: " + (cfg.elytraTargetEnabled ? "AÇIK" : "KAPALI")));
+                    btn.setMessage(Text.literal("ElytraTarget: " + (cfg.elytraTargetEnabled ? "ACIK" : "KAPALI")));
                     cfg.save();
                 }).dimensions(centerX, y, 200, 20).build());
 
         y += 26;
         addDrawableChild(ButtonWidget.builder(
-                Text.literal("FPS Optimizer: " + (cfg.fpsOptimizerEnabled ? "AÇIK" : "KAPALI")),
+                Text.literal("FPS Optimizer: " + (cfg.fpsOptimizerEnabled ? "ACIK" : "KAPALI")),
                 btn -> {
                     cfg.fpsOptimizerEnabled = !cfg.fpsOptimizerEnabled;
-                    btn.setMessage(Text.literal("FPS Optimizer: " + (cfg.fpsOptimizerEnabled ? "AÇIK" : "KAPALI")));
+                    btn.setMessage(Text.literal("FPS Optimizer: " + (cfg.fpsOptimizerEnabled ? "ACIK" : "KAPALI")));
                     cfg.save();
-                    FpsOptimizer.apply(this.client);
+                    FpsOptimizer.apply(mc);
                 }).dimensions(centerX, y, 200, 20).build());
 
         y += 26;
         addDrawableChild(ButtonWidget.builder(
-                Text.literal("Bulutları Kapat: " + (cfg.disableClouds ? "AÇIK" : "KAPALI")),
+                Text.literal("Bulutlari Kapat: " + (cfg.disableClouds ? "ACIK" : "KAPALI")),
                 btn -> {
                     cfg.disableClouds = !cfg.disableClouds;
-                    btn.setMessage(Text.literal("Bulutları Kapat: " + (cfg.disableClouds ? "AÇIK" : "KAPALI")));
+                    btn.setMessage(Text.literal("Bulutlari Kapat: " + (cfg.disableClouds ? "ACIK" : "KAPALI")));
                     cfg.save();
-                    FpsOptimizer.apply(this.client);
-                }).dimensions(centerX, y, 200, 20).build());
-
-        y += 26;
-        addDrawableChild(ButtonWidget.builder(
-                Text.literal("Partikülleri Azalt: " + (cfg.disableParticles ? "AÇIK" : "KAPALI")),
-                btn -> {
-                    cfg.disableParticles = !cfg.disableParticles;
-                    btn.setMessage(Text.literal("Partikülleri Azalt: " + (cfg.disableParticles ? "AÇIK" : "KAPALI")));
-                    cfg.save();
-                    FpsOptimizer.apply(this.client);
+                    FpsOptimizer.apply(mc);
                 }).dimensions(centerX, y, 200, 20).build());
 
         y += 26;
@@ -67,8 +59,7 @@ public class ArwenGuiScreen extends Screen {
 
     @Override
     public void close() {
-        if (this.client != null) {
-            this.client.setScreen(this.parent);
-        }
+        MinecraftClient mc = MinecraftClient.getInstance();
+        mc.setScreen(this.parent);
     }
 }

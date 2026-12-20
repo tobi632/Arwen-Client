@@ -33,6 +33,8 @@ import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.ChunkPos;
@@ -215,8 +217,8 @@ public class ArwenClientMod implements ClientModInitializer {
 			return;
 		}
 		if (client.options.attackKey.isPressed() && client.crosshairTarget != null
-				&& client.crosshairTarget.getType() == net.minecraft.util.hit.HitResult.Type.BLOCK) {
-			var blockHit = (net.minecraft.util.hit.BlockHitResult) client.crosshairTarget;
+				&& client.crosshairTarget.getType() == HitResult.Type.BLOCK) {
+			BlockHitResult blockHit = (BlockHitResult) client.crosshairTarget;
 			BlockPos pos = blockHit.getBlockPos();
 			BlockState state = client.world.getBlockState(pos);
 			if (!state.isAir() && state.getHardness(client.world, pos) >= 0) {
@@ -556,8 +558,4 @@ public class ArwenClientMod implements ClientModInitializer {
 				updateHitboxFromMouse(mouseX);
 				return true;
 			}
-			return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
-		}
-
-		@Override
-		public b
+			return super.mouseDragged(mouseX, mouseY, 

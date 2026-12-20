@@ -51,515 +51,322 @@ import java.util.List;
 import java.util.Locale;
 
 public class ArwenClientMod implements ClientModInitializer {
-	public enum Language {
-		TR,
-		EN
-	}
+	public enum Language { TR, EN }
 
-	public static final double MIN_HITBOX = 0.0;
-	public static final double MAX_HITBOX = 10.0;
-	public static final double DEFAULT_HITBOX = 1.00;
+	public static final double MIN_HITBOX = 0.0, MAX_HITBOX = 10.0, DEFAULT_HITBOX = 1.00;
 	public static final int MAX_ESP_CHUNKS = 32;
-	public static final double MAX_ESP_DISTANCE = MAX_ESP_CHUNKS * 16.0;
+	public static final double MAX_ESP_DIST = MAX_ESP_CHUNKS * 16.0;
 
 	private static KeyBinding menuKey;
 	public static Language language = Language.TR;
-	public static boolean fullbrightEnabled = false;
-	public static boolean chestEspEnabled = true;
-	public static boolean playerEspEnabled = true;
-	public static boolean hitboxEnabled = false;
-	public static boolean minimapEnabled = true;
-	public static boolean flyEnabled = false;
-	public static boolean fastBreakEnabled = true;
+	public static boolean fullbrightEnabled = false, chestEspEnabled = true, playerEspEnabled = true;
+	public static boolean hitboxEnabled = false, minimapEnabled = true, flyEnabled = false, fastBreakEnabled = true;
 	public static double hitboxSize = DEFAULT_HITBOX;
 
 	private static Double previousGamma = null;
-	private static int flyAntiKickTicks = 0;
-
-	private static final int MAP_SIZE = 72;
-	private static final int MAP_RADIUS = MAP_SIZE / 2;
-	private static final int[] cachedMapColors = new int[MAP_SIZE * MAP_SIZE];
-	private static int lastMapCenterX = Integer.MIN_VALUE;
-	private static int lastMapCenterZ = Integer.MIN_VALUE;
-	private static int mapTickCounter = 0;
+	private static int flyTicks = 0, mapTicks = 0, lastX = Integer.MIN_VALUE, lastZ = Integer.MIN_VALUE;
+	private static final int MAP_SIZE = 72, MAP_R = MAP_SIZE / 2;
+	private static final int[] mapColors = new int[MAP_SIZE * MAP_SIZE];
 
 	@Override
 	public void onInitializeClient() {
 		menuKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-				"key.arwen-client.menu",
-				InputUtil.Type.KEYSYM,
-				GLFW.GLFW_KEY_RIGHT_SHIFT,
-				"category.arwen-client"
-		));
+				"key.arwen-client.menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "category.arwen-client"));
 
-		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+		ClientTickEvents.END_CLIENT_TICK.register(c -> {
 			while (menuKey.wasPressed()) {
-				if (client.player != null && client.currentScreen == null) {
-					client.setScreen(new ArwenMenuScreen());
-				}
+				if (c.player != null && c.currentScreen == null) c.setScreen(new ArwenMenuScreen());
 			}
-			applyFullbright(client);
-			applyFly(client);
-			applyFastBreak(client);
-			updateMinimapCache(client);
+			applyFullbright(c); applyFly(c); applyFastBreak(c); updateMap(c);
 		});
 
-		AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> {
-			if (world.isClient() && fastBreakEnabled && player != null) {
-				BlockState state = world.getBlockState(pos);
-				if (!state.isAir() && state.getHardness(world, pos) >= 0) {
-					MinecraftClient client = MinecraftClient.getInstance();
-					if (client.interactionManager != null) {
-						client.interactionManager.updateBlockBreakingProgress(pos, direction);
-					}
+		AttackBlockCallback.EVENT.register((p, w, h, pos, dir) -> {
+			if (w.isClient() && fastBreakEnabled && p != null) {
+				BlockState s = w.getBlockState(pos);
+				MinecraftClient c = MinecraftClient.getInstance();
+				if (!s.isAir() && s.getHardness(w, pos) >= 0 && c.interactionManager != null) {
+					c.interactionManager.updateBlockBreakingProgress(pos, dir);
 				}
 			}
 			return ActionResult.PASS;
 		});
 
 		WorldRenderEvents.AFTER_ENTITIES.register(this::renderThroughWalls);
-		HudRenderCallback.EVENT.register((context, tickCounter) -> renderMinimapHud(context));
+		HudRenderCallback.EVENT.register((ctx, tc) -> renderMap(ctx));
 	}
 
-	public static String tr(String trText, String enText) {
-		return language == Language.EN ? enText : trText;
-	}
+	public static String tr(String tr, String en) { return language == Language.EN ? en : tr; }
 
-	public static void setHitboxSize(double value) {
-		double clamped = Math.max(MIN_HITBOX, Math.min(MAX_HITBOX, value));
-		hitboxSize = Math.round(clamped * 100.0) / 100.0;
+	public static void setHitboxSize(double v) {
+		hitboxSize = Math.round(Math.max(MIN_HITBOX, Math.min(MAX_HITBOX, v)) * 100.0) / 100.0;
 	}
 
 	public static void cycleHitboxSize() {
-		double next = hitboxSize + 1.0;
-		if (next > MAX_HITBOX + 1e-9) {
-			next = MIN_HITBOX;
-		}
-		setHitboxSize(next);
+		double n = hitboxSize + 1.0;
+		setHitboxSize(n > MAX_HITBOX + 1e-9 ? MIN_HITBOX : n);
 	}
 
-	public static double getEffectiveHitboxSize() {
-		return Math.max(DEFAULT_HITBOX, hitboxSize);
+	public static Box getExpandedHitbox(Entity e, Box orig) {
+		if (!hitboxEnabled || !(e instanceof LivingEntity)) return orig;
+		MinecraftClient c = MinecraftClient.getInstance();
+		if (c.player != null && e == c.player) return orig;
+		double s = Math.max(DEFAULT_HITBOX, hitboxSize);
+		return orig.expand(s * 0.5, Math.min(s * 0.25, 1.5), s * 0.5);
 	}
 
-	public static Box getExpandedHitbox(Entity entity, Box original) {
-		if (!hitboxEnabled || !(entity instanceof LivingEntity)) {
-			return original;
-		}
-		MinecraftClient client = MinecraftClient.getInstance();
-		if (client.player != null && entity == client.player) {
-			return original;
-		}
-		double size = getEffectiveHitboxSize();
-		double xz = size * 0.5;
-		double y = Math.min(size * 0.25, 1.5);
-		return original.expand(xz, y, xz);
-	}
-
-	private static void applyFullbright(MinecraftClient client) {
-		if (client.options == null) {
-			return;
-		}
-		var gammaOption = client.options.getGamma();
+	private static void applyFullbright(MinecraftClient c) {
+		if (c.options == null) return;
+		var g = c.options.getGamma();
 		if (fullbrightEnabled) {
-			if (previousGamma == null) {
-				previousGamma = gammaOption.getValue();
-			}
-			if (gammaOption.getValue() < 1.0) {
-				gammaOption.setValue(1.0);
-			}
-			if (client.player != null && client.world != null && client.world.isClient()) {
-				StatusEffectInstance current = client.player.getStatusEffect(StatusEffects.NIGHT_VISION);
-				if (current == null || current.getDuration() < 260) {
-					client.player.addStatusEffect(new StatusEffectInstance(
-							StatusEffects.NIGHT_VISION, 420, 0, true, false, false
-					));
+			if (previousGamma == null) previousGamma = g.getValue();
+			if (g.getValue() < 1.0) g.setValue(1.0);
+			if (c.player != null && c.world != null && c.world.isClient()) {
+				var cur = c.player.getStatusEffect(StatusEffects.NIGHT_VISION);
+				if (cur == null || cur.getDuration() < 260) {
+					c.player.addStatusEffect(new StatusEffectInstance(StatusEffects.NIGHT_VISION, 420, 0, true, false, false));
 				}
 			}
 		} else if (previousGamma != null) {
-			gammaOption.setValue(previousGamma);
-			previousGamma = null;
-			if (client.player != null) {
-				StatusEffectInstance current = client.player.getStatusEffect(StatusEffects.NIGHT_VISION);
-				if (current != null && current.isAmbient() && !current.shouldShowParticles()) {
-					client.player.removeStatusEffect(StatusEffects.NIGHT_VISION);
-				}
+			g.setValue(previousGamma); previousGamma = null;
+			if (c.player != null) {
+				var cur = c.player.getStatusEffect(StatusEffects.NIGHT_VISION);
+				if (cur != null && cur.isAmbient() && !cur.shouldShowParticles()) c.player.removeStatusEffect(StatusEffects.NIGHT_VISION);
 			}
 		}
 	}
 
-	private static void applyFly(MinecraftClient client) {
-		if (client.player == null || client.world == null) {
-			flyAntiKickTicks = 0;
-			return;
-		}
-		var abilities = client.player.getAbilities();
+	private static void applyFly(MinecraftClient c) {
+		if (c.player == null || c.world == null) { flyTicks = 0; return; }
+		var ab = c.player.getAbilities();
 		if (flyEnabled) {
-			abilities.allowFlying = true;
-			abilities.flying = true;
-			flyAntiKickTicks++;
-			if (flyAntiKickTicks >= 20 && !client.player.isOnGround()) {
-				Vec3d vel = client.player.getVelocity();
-				client.player.setVelocity(vel.x, -0.04, vel.z);
-				flyAntiKickTicks = 0;
+			ab.allowFlying = true; ab.flying = true;
+			if (++flyTicks >= 20 && !c.player.isOnGround()) {
+				Vec3d v = c.player.getVelocity(); c.player.setVelocity(v.x, -0.04, v.z); flyTicks = 0;
 			}
-		} else if (abilities.allowFlying) {
-			boolean creativeOrSpectator = client.player.isCreative() || client.player.isSpectator();
-			abilities.flying = false;
-			abilities.allowFlying = creativeOrSpectator;
-			flyAntiKickTicks = 0;
+		} else if (ab.allowFlying) {
+			ab.flying = false; ab.allowFlying = c.player.isCreative() || c.player.isSpectator(); flyTicks = 0;
 		}
 	}
 
-	private static void applyFastBreak(MinecraftClient client) {
-		if (!fastBreakEnabled || client.interactionManager == null || client.player == null || client.world == null) {
-			return;
-		}
-		if (client.options.attackKey.isPressed() && client.crosshairTarget != null
-				&& client.crosshairTarget.getType() == HitResult.Type.BLOCK) {
-			BlockHitResult blockHit = (BlockHitResult) client.crosshairTarget;
-			BlockPos pos = blockHit.getBlockPos();
-			BlockState state = client.world.getBlockState(pos);
-			if (!state.isAir() && state.getHardness(client.world, pos) >= 0) {
-				client.interactionManager.updateBlockBreakingProgress(pos, blockHit.getSide());
-				client.interactionManager.updateBlockBreakingProgress(pos, blockHit.getSide());
+	private static void applyFastBreak(MinecraftClient c) {
+		if (!fastBreakEnabled || c.interactionManager == null || c.player == null || c.world == null) return;
+		if (c.options.attackKey.isPressed() && c.crosshairTarget instanceof BlockHitResult hit) {
+			BlockPos p = hit.getBlockPos(); BlockState s = c.world.getBlockState(p);
+			if (!s.isAir() && s.getHardness(c.world, p) >= 0) {
+				c.interactionManager.updateBlockBreakingProgress(p, hit.getSide());
+				c.interactionManager.updateBlockBreakingProgress(p, hit.getSide());
 			}
 		}
 	}
 
-	private static boolean isTrackedContainer(BlockEntity be) {
-		return be instanceof ChestBlockEntity
-				|| be instanceof EnderChestBlockEntity
-				|| be instanceof BarrelBlockEntity;
+	private static boolean isContainer(BlockEntity be) {
+		return be instanceof ChestBlockEntity || be instanceof EnderChestBlockEntity || be instanceof BarrelBlockEntity;
 	}
 
-	private static void updateMinimapCache(MinecraftClient client) {
-		if (!minimapEnabled || client.world == null || client.player == null) {
-			return;
-		}
-		mapTickCounter++;
-		int px = client.player.getBlockX();
-		int pz = client.player.getBlockZ();
-		if (mapTickCounter % 3 != 0 && px == lastMapCenterX && pz == lastMapCenterZ) {
-			return;
-		}
-		lastMapCenterX = px;
-		lastMapCenterZ = pz;
-
+	private static void updateMap(MinecraftClient c) {
+		if (!minimapEnabled || c.world == null || c.player == null) return;
+		int px = c.player.getBlockX(), pz = c.player.getBlockZ();
+		if (++mapTicks % 3 != 0 && px == lastX && pz == lastZ) return;
+		lastX = px; lastZ = pz;
 		BlockPos.Mutable pos = new BlockPos.Mutable();
-		for (int dz = -MAP_RADIUS; dz < MAP_RADIUS; dz++) {
-			for (int dx = -MAP_RADIUS; dx < MAP_RADIUS; dx++) {
-				int idx = (dz + MAP_RADIUS) * MAP_SIZE + (dx + MAP_RADIUS);
-				int wx = px + dx;
-				int wz = pz + dz;
-				var chunk = client.world.getChunk(
-						ChunkSectionPos.getSectionCoord(wx),
-						ChunkSectionPos.getSectionCoord(wz),
-						ChunkStatus.FULL,
-						false
-				);
-				if (chunk == null) {
-					cachedMapColors[idx] = 0;
-					continue;
-				}
-				int topY = chunk.sampleHeightmap(Heightmap.Type.WORLD_SURFACE, wx & 15, wz & 15);
-				pos.set(wx, Math.max(client.world.getBottomY(), topY - 1), wz);
-				int color = client.world.getBlockState(pos).getMapColor(client.world, pos).color;
-				cachedMapColors[idx] = color == 0 ? 0 : (0xFF000000 | color);
-			}
+		for (int dz = -MAP_R; dz < MAP_R; dz++) for (int dx = -MAP_R; dx < MAP_R; dx++) {
+			int idx = (dz + MAP_R) * MAP_SIZE + (dx + MAP_R), wx = px + dx, wz = pz + dz;
+			var ch = c.world.getChunk(ChunkSectionPos.getSectionCoord(wx), ChunkSectionPos.getSectionCoord(wz), ChunkStatus.FULL, false);
+			if (ch == null) { mapColors[idx] = 0; continue; }
+			int y = ch.sampleHeightmap(Heightmap.Type.WORLD_SURFACE, wx & 15, wz & 15);
+			pos.set(wx, Math.max(c.world.getBottomY(), y - 1), wz);
+			int col = c.world.getBlockState(pos).getMapColor(c.world, pos).color;
+			mapColors[idx] = col == 0 ? 0 : (0xFF000000 | col);
 		}
 	}
 
-	private void renderMinimapHud(DrawContext context) {
-		MinecraftClient client = MinecraftClient.getInstance();
-		if (!minimapEnabled || client.world == null || client.player == null || client.options.hudHidden) {
-			return;
+	private void renderMap(DrawContext ctx) {
+		MinecraftClient c = MinecraftClient.getInstance();
+		if (!minimapEnabled || c.world == null || c.player == null || c.options.hudHidden) return;
+		int x0 = 8, y0 = 8;
+		ctx.fill(x0 - 2, y0 - 2, x0 + MAP_SIZE + 2, y0 + MAP_SIZE + 2, 0xCC0B0E14);
+		for (int r = 0; r < MAP_SIZE; r++) for (int col = 0; col < MAP_SIZE; col++) {
+			int argb = mapColors[r * MAP_SIZE + col];
+			if (argb != 0) ctx.fill(x0 + col, y0 + r, x0 + col + 1, y0 + r + 1, argb);
 		}
-
-		int x0 = 8;
-		int y0 = 8;
-		context.fill(x0 - 2, y0 - 2, x0 + MAP_SIZE + 2, y0 + MAP_SIZE + 2, 0xCC0B0E14);
-
-		for (int row = 0; row < MAP_SIZE; row++) {
-			int y = y0 + row;
-			int rowOffset = row * MAP_SIZE;
-			for (int col = 0; col < MAP_SIZE; col++) {
-				int argb = cachedMapColors[rowOffset + col];
-				if (argb != 0) {
-					context.fill(x0 + col, y, x0 + col + 1, y + 1, argb);
-				}
-			}
-		}
-
-		int cx = x0 + MAP_RADIUS;
-		int cz = y0 + MAP_RADIUS;
-
+		int cx = x0 + MAP_R, cz = y0 + MAP_R;
 		if (chestEspEnabled) {
-			int chunkRadius = Math.min(MAX_ESP_CHUNKS, 6);
-			ChunkPos center = client.player.getChunkPos();
-			for (int cxChunk = center.x - chunkRadius; cxChunk <= center.x + chunkRadius; cxChunk++) {
-				for (int czChunk = center.z - chunkRadius; czChunk <= center.z + chunkRadius; czChunk++) {
-					WorldChunk chunk = client.world.getChunkManager().getWorldChunk(cxChunk, czChunk, false);
-					if (chunk == null) {
-						continue;
-					}
-					for (BlockEntity be : chunk.getBlockEntities().values()) {
-						if (isTrackedContainer(be)) {
-							int dx = be.getPos().getX() - client.player.getBlockX();
-							int dz = be.getPos().getZ() - client.player.getBlockZ();
-							if (Math.abs(dx) < MAP_RADIUS && Math.abs(dz) < MAP_RADIUS) {
-								context.fill(cx + dx - 1, cz + dz - 1, cx + dx + 1, cz + dz + 1, 0xFFFFD60A);
-							}
-						}
-					}
+			ChunkPos cp = c.player.getChunkPos();
+			for (int x = cp.x - 6; x <= cp.x + 6; x++) for (int z = cp.z - 6; z <= cp.z + 6; z++) {
+				WorldChunk ch = c.world.getChunkManager().getWorldChunk(x, z, false);
+				if (ch == null) continue;
+				for (BlockEntity be : ch.getBlockEntities().values()) if (isContainer(be)) {
+					int dx = be.getPos().getX() - c.player.getBlockX(), dz = be.getPos().getZ() - c.player.getBlockZ();
+					if (Math.abs(dx) < MAP_R && Math.abs(dz) < MAP_R) ctx.fill(cx + dx - 1, cz + dz - 1, cx + dx + 1, cz + dz + 1, 0xFFFFD60A);
 				}
 			}
 		}
-
-		for (PlayerEntity other : client.world.getPlayers()) {
-			if (other == client.player) {
-				continue;
-			}
-			int dx = (int) Math.round(other.getX() - client.player.getX());
-			int dz = (int) Math.round(other.getZ() - client.player.getZ());
-			if (Math.abs(dx) < MAP_RADIUS && Math.abs(dz) < MAP_RADIUS) {
-				context.fill(cx + dx - 1, cz + dz - 1, cx + dx + 2, cz + dz + 2, 0xFFFF3B4A);
-			}
+		for (PlayerEntity p : c.world.getPlayers()) if (p != c.player) {
+			int dx = (int) Math.round(p.getX() - c.player.getX()), dz = (int) Math.round(p.getZ() - c.player.getZ());
+			if (Math.abs(dx) < MAP_R && Math.abs(dz) < MAP_R) ctx.fill(cx + dx - 1, cz + dz - 1, cx + dx + 2, cz + dz + 2, 0xFFFF3B4A);
 		}
-
-		context.fill(cx - 2, cz - 2, cx + 2, cz + 2, 0xFFFFFFFF);
+		ctx.fill(cx - 2, cz - 2, cx + 2, cz + 2, 0xFFFFFFFF);
 	}
 
-	private void renderThroughWalls(WorldRenderContext context) {
-		MinecraftClient client = MinecraftClient.getInstance();
-		ClientWorld world = client.world;
-		if (world == null || client.player == null || context.matrixStack() == null) {
-			return;
-		}
-
-		List<Box> chestBoxes = new ArrayList<>();
+	private void renderThroughWalls(WorldRenderContext ctx) {
+		MinecraftClient c = MinecraftClient.getInstance();
+		ClientWorld w = c.world;
+		if (w == null || c.player == null || ctx.matrixStack() == null) return;
+		double maxSq = MAX_ESP_DIST * MAX_ESP_DIST;
+		List<Box> chests = new ArrayList<>(), players = new ArrayList<>(), hits = new ArrayList<>();
 		if (chestEspEnabled) {
-			ChunkPos center = client.player.getChunkPos();
-			double maxDistSq = MAX_ESP_DISTANCE * MAX_ESP_DISTANCE;
-			for (int cx = center.x - MAX_ESP_CHUNKS; cx <= center.x + MAX_ESP_CHUNKS; cx++) {
-				for (int cz = center.z - MAX_ESP_CHUNKS; cz <= center.z + MAX_ESP_CHUNKS; cz++) {
-					WorldChunk chunk = world.getChunkManager().getWorldChunk(cx, cz, false);
-					if (chunk == null) {
-						continue;
-					}
-					for (BlockEntity be : chunk.getBlockEntities().values()) {
-						if (!isTrackedContainer(be)) {
-							continue;
+			ChunkPos cp = c.player.getChunkPos();
+			for (int x = cp.x - MAX_ESP_CHUNKS; x <= cp.x + MAX_ESP_CHUNKS; x++) {
+				for (int z = cp.z - MAX_ESP_CHUNKS; z <= cp.z + MAX_ESP_CHUNKS; z++) {
+					WorldChunk ch = w.getChunkManager().getWorldChunk(x, z, false);
+					if (ch == null) continue;
+					for (BlockEntity be : ch.getBlockEntities().values()) if (isContainer(be)) {
+						BlockPos p = be.getPos();
+						if (p.getSquaredDistance(c.player.getBlockPos()) <= maxSq) {
+							chests.add(new Box(p.getX() + 0.05, p.getY(), p.getZ() + 0.05, p.getX() + 0.95, p.getY() + 0.9, p.getZ() + 0.95));
 						}
-						BlockPos pos = be.getPos();
-						if (pos.getSquaredDistance(client.player.getBlockPos()) > maxDistSq) {
-							continue;
-						}
-						chestBoxes.add(new Box(
-								pos.getX() + 0.05, pos.getY(), pos.getZ() + 0.05,
-								pos.getX() + 0.95, pos.getY() + 0.90, pos.getZ() + 0.95
-						));
 					}
 				}
 			}
 		}
-
-		List<Box> playerBoxes = new ArrayList<>();
-		List<Box> hitBoxes = new ArrayList<>();
-		double maxEntityDistSq = MAX_ESP_DISTANCE * MAX_ESP_DISTANCE;
-		for (Entity entity : world.getEntities()) {
-			if (entity == client.player || entity.squaredDistanceTo(client.player) > maxEntityDistSq) {
-				continue;
-			}
-			Box baseBox = entity.getBoundingBox();
-			if (playerEspEnabled && entity instanceof PlayerEntity) {
-				playerBoxes.add(baseBox);
-			}
-			if (hitboxEnabled && entity instanceof LivingEntity) {
-				hitBoxes.add(getExpandedHitbox(entity, baseBox));
-			}
+		for (Entity e : w.getEntities()) if (e != c.player && e.squaredDistanceTo(c.player) <= maxSq) {
+			Box b = e.getBoundingBox();
+			if (playerEspEnabled && e instanceof PlayerEntity) players.add(b);
+			if (hitboxEnabled && e instanceof LivingEntity) hits.add(getExpandedHitbox(e, b));
 		}
+		if (chests.isEmpty() && players.isEmpty() && hits.isEmpty()) return;
 
-		if (chestBoxes.isEmpty() && playerBoxes.isEmpty() && hitBoxes.isEmpty()) {
-			return;
-		}
+		Vec3d cam = ctx.camera().getPos();
+		var ms = ctx.matrixStack();
+		ms.push(); ms.translate(-cam.x, -cam.y, -cam.z);
+		Matrix4f m = ms.peek().getPositionMatrix();
 
-		Vec3d cam = context.camera().getPos();
-		var matrices = context.matrixStack();
-		matrices.push();
-		matrices.translate(-cam.x, -cam.y, -cam.z);
-		Matrix4f matrix = matrices.peek().getPositionMatrix();
+		RenderSystem.enableBlend(); RenderSystem.defaultBlendFunc();
+		RenderSystem.disableDepthTest(); RenderSystem.depthMask(false); RenderSystem.disableCull();
+		RenderSystem.lineWidth(2.6f); RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
 
-		RenderSystem.enableBlend();
-		RenderSystem.defaultBlendFunc();
-		RenderSystem.disableDepthTest();
-		RenderSystem.depthMask(false);
-		RenderSystem.disableCull();
-		RenderSystem.lineWidth(2.6f);
-		RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
+		BufferBuilder buf = Tessellator.getInstance().begin(VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR);
+		for (Box b : chests) addBox(buf, m, b, 1f, .85f, .08f, 1f);
+		for (Box b : players) addBox(buf, m, b, 1f, .2f, .3f, 1f);
+		for (Box b : hits) addBox(buf, m, b, .15f, .95f, .45f, .95f);
+		BufferRenderer.drawWithGlobalProgram(buf.end());
 
-		Tessellator tessellator = Tessellator.getInstance();
-		BufferBuilder buffer = tessellator.begin(VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR);
-
-		for (Box box : chestBoxes) {
-			addBoxLines(buffer, matrix, box, 1.0f, 0.85f, 0.08f, 1.0f);
-		}
-		for (Box box : playerBoxes) {
-			addBoxLines(buffer, matrix, box, 1.0f, 0.20f, 0.30f, 1.0f);
-		}
-		for (Box box : hitBoxes) {
-			addBoxLines(buffer, matrix, box, 0.15f, 0.95f, 0.45f, 0.95f);
-		}
-
-		BufferRenderer.drawWithGlobalProgram(buffer.end());
-
-		RenderSystem.depthMask(true);
-		RenderSystem.enableCull();
-		RenderSystem.enableDepthTest();
-		RenderSystem.disableBlend();
-		matrices.pop();
+		RenderSystem.depthMask(true); RenderSystem.enableCull(); RenderSystem.enableDepthTest(); RenderSystem.disableBlend();
+		ms.pop();
 	}
 
-	private static void addBoxLines(BufferBuilder buffer, Matrix4f m, Box b, float r, float g, float bCol, float a) {
-		float x1 = (float) b.minX, y1 = (float) b.minY, z1 = (float) b.minZ;
-		float x2 = (float) b.maxX, y2 = (float) b.maxY, z2 = (float) b.maxZ;
-
-		line(buffer, m, x1, y1, z1, x2, y1, z1, r, g, bCol, a);
-		line(buffer, m, x2, y1, z1, x2, y1, z2, r, g, bCol, a);
-		line(buffer, m, x2, y1, z2, x1, y1, z2, r, g, bCol, a);
-		line(buffer, m, x1, y1, z2, x1, y1, z1, r, g, bCol, a);
-
-		line(buffer, m, x1, y2, z1, x2, y2, z1, r, g, bCol, a);
-		line(buffer, m, x2, y2, z1, x2, y2, z2, r, g, bCol, a);
-		line(buffer, m, x2, y2, z2, x1, y2, z2, r, g, bCol, a);
-		line(buffer, m, x1, y2, z2, x1, y2, z1, r, g, bCol, a);
-
-		line(buffer, m, x1, y1, z1, x1, y2, z1, r, g, bCol, a);
-		line(buffer, m, x2, y1, z1, x2, y2, z1, r, g, bCol, a);
-		line(buffer, m, x2, y1, z2, x2, y2, z2, r, g, bCol, a);
-		line(buffer, m, x1, y1, z2, x1, y2, z2, r, g, bCol, a);
+	private static void addBox(BufferBuilder buf, Matrix4f m, Box b, float r, float g, float bl, float a) {
+		float x1 = (float) b.minX, y1 = (float) b.minY, z1 = (float) b.minZ, x2 = (float) b.maxX, y2 = (float) b.maxY, z2 = (float) b.maxZ;
+		line(buf, m, x1, y1, z1, x2, y1, z1, r, g, bl, a); line(buf, m, x2, y1, z1, x2, y1, z2, r, g, bl, a);
+		line(buf, m, x2, y1, z2, x1, y1, z2, r, g, bl, a); line(buf, m, x1, y1, z2, x1, y1, z1, r, g, bl, a);
+		line(buf, m, x1, y2, z1, x2, y2, z1, r, g, bl, a); line(buf, m, x2, y2, z1, x2, y2, z2, r, g, bl, a);
+		line(buf, m, x2, y2, z2, x1, y2, z2, r, g, bl, a); line(buf, m, x1, y2, z2, x1, y2, z1, r, g, bl, a);
+		line(buf, m, x1, y1, z1, x1, y2, z1, r, g, bl, a); line(buf, m, x2, y1, z1, x2, y2, z1, r, g, bl, a);
+		line(buf, m, x2, y1, z2, x2, y2, z2, r, g, bl, a); line(buf, m, x1, y1, z2, x1, y2, z2, r, g, bl, a);
 	}
 
-	private static void line(BufferBuilder buffer, Matrix4f m,
-							 float x1, float y1, float z1,
-							 float x2, float y2, float z2,
-							 float r, float g, float b, float a) {
-		buffer.vertex(m, x1, y1, z1).color(r, g, b, a);
-		buffer.vertex(m, x2, y2, z2).color(r, g, b, a);
+	private static void line(BufferBuilder buf, Matrix4f m, float x1, float y1, float z1, float x2, float y2, float z2, float r, float g, float bl, float a) {
+		buf.vertex(m, x1, y1, z1).color(r, g, bl, a); buf.vertex(m, x2, y2, z2).color(r, g, bl, a);
 	}
 
 	private static final class ArwenMenuScreen extends Screen {
-		private int bgTicks = 0;
-		private int sliderX;
-		private int sliderY;
-		private int sliderW;
-		private int sliderH = 20;
-		private boolean draggingHitbox = false;
-		private ButtonWidget hitboxValueButton;
+		private int bgTicks = 0, sx, sy, sw, sh = 20;
+		private boolean dragging = false;
+		private ButtonWidget hbBtn;
 
-		private ArwenMenuScreen() {
-			super(Text.literal(tr("ArwenClient Menü", "ArwenClient Menu")));
-		}
+		private ArwenMenuScreen() { super(Text.literal(tr("ArwenClient Menü", "ArwenClient Menu"))); }
 
 		@Override
 		protected void init() {
-			this.clearChildren();
-			this.title = Text.literal(tr("ArwenClient Menü", "ArwenClient Menu"));
+			clearChildren();
+			addDrawableChild(ButtonWidget.builder(Text.literal(tr("Ayarlar", "Settings")),
+					b -> MinecraftClient.getInstance().setScreen(new ArwenSettingsScreen())).dimensions(width - 114, 10, 104, 22).build());
 
-			int topBtnW = 104;
-			this.addDrawableChild(ButtonWidget.builder(
-					Text.literal(tr("Ayarlar", "Settings")),
-					btn -> MinecraftClient.getInstance().setScreen(new ArwenSettingsScreen())
-			).dimensions(this.width - topBtnW - 10, 10, topBtnW, 22).build());
-
-			int count = 7;
-			int gap = 4;
-			int btnW = Math.min(108, (this.width - 24 - gap * (count - 1)) / count);
-			int totalW = btnW * count + gap * (count - 1);
-			int startX = (this.width - totalW) / 2;
-			int y = this.height / 2 - 28;
-
-			this.addDrawableChild(ButtonWidget.builder(getFullbrightLabel(), btn -> {
-				fullbrightEnabled = !fullbrightEnabled;
-				btn.setMessage(getFullbrightLabel());
-			}).dimensions(startX, y, btnW, 24).build());
-
-			this.addDrawableChild(ButtonWidget.builder(getChestEspLabel(), btn -> {
-				chestEspEnabled = !chestEspEnabled;
-				btn.setMessage(getChestEspLabel());
-			}).dimensions(startX + (btnW + gap), y, btnW, 24).build());
-
-			this.addDrawableChild(ButtonWidget.builder(getPlayerEspLabel(), btn -> {
-				playerEspEnabled = !playerEspEnabled;
-				btn.setMessage(getPlayerEspLabel());
-			}).dimensions(startX + (btnW + gap) * 2, y, btnW, 24).build());
-
-			this.addDrawableChild(ButtonWidget.builder(getHitboxToggleLabel(), btn -> {
-				hitboxEnabled = !hitboxEnabled;
-				btn.setMessage(getHitboxToggleLabel());
-			}).dimensions(startX + (btnW + gap) * 3, y, btnW, 24).build());
-
-			this.addDrawableChild(ButtonWidget.builder(getMinimapLabel(), btn -> {
-				minimapEnabled = !minimapEnabled;
-				btn.setMessage(getMinimapLabel());
-			}).dimensions(startX + (btnW + gap) * 4, y, btnW, 24).build());
-
-			this.addDrawableChild(ButtonWidget.builder(getFlyLabel(), btn -> {
-				flyEnabled = !flyEnabled;
-				btn.setMessage(getFlyLabel());
-			}).dimensions(startX + (btnW + gap) * 5, y, btnW, 24).build());
-
-			this.addDrawableChild(ButtonWidget.builder(getFastBreakLabel(), btn -> {
-				fastBreakEnabled = !fastBreakEnabled;
-				btn.setMessage(getFastBreakLabel());
-			}).dimensions(startX + (btnW + gap) * 6, y, btnW, 24).build());
-
-			sliderW = Math.min(280, this.width - 80);
-			sliderX = (this.width - sliderW) / 2;
-			sliderY = y + 36;
-
-			hitboxValueButton = this.addDrawableChild(ButtonWidget.builder(getHitboxValueLabel(), btn -> {
-				cycleHitboxSize();
-				btn.setMessage(getHitboxValueLabel());
-			}).dimensions(sliderX, sliderY + 26, sliderW, 20).build());
-
-			this.addDrawableChild(ButtonWidget.builder(
-					Text.literal(tr("Kapat", "Close")),
-					btn -> MinecraftClient.getInstance().setScreen(null)
-			).dimensions((this.width - 140) / 2, sliderY + 54, 140, 22).build());
+			String[][] defs = {
+				{ "Tam Parlaklık", "Fullbright" },
+				{ "Sandık Görünümü", "Chest ESP" },
+				{ "Oyuncu Görünümü", "Player ESP" },
+				{ "Vuruş Kutusu", "Hitbox" },
+				{ "Harita", "Minimap" },
+				{ "Uçuş", "Fly" },
+				{ "Hızlı Kırma", "Fast Break" }
+			};
+			int gap = 4, btnW = Math.min(108, (width - 24 - gap * 6) / 7), startX = (width - (btnW * 7 + gap * 6)) / 2, y = height / 2 - 28;
+			for (int i = 0; i < defs.length; i++) {
+				final int idx = i;
+				addDrawableChild(ButtonWidget.builder(label(defs[i][0], defs[i][1], toggleState(idx)), b -> {
+					setToggle(idx, !toggleState(idx));
+					b.setMessage(label(defs[idx][0], defs[idx][1], toggleState(idx)));
+				}).dimensions(startX + (btnW + gap) * i, y, btnW, 24).build());
+			}
+			sw = Math.min(280, width - 80); sx = (width - sw) / 2; sy = y + 36;
+			hbBtn = addDrawableChild(ButtonWidget.builder(hbLabel(), b -> { cycleHitboxSize(); b.setMessage(hbLabel()); }).dimensions(sx, sy + 26, sw, 20).build());
+			addDrawableChild(ButtonWidget.builder(Text.literal(tr("Kapat", "Close")), b -> MinecraftClient.getInstance().setScreen(null)).dimensions((width - 140) / 2, sy + 54, 140, 22).build());
 		}
 
-		private void updateHitboxFromMouse(double mouseX) {
-			double ratio = (mouseX - sliderX) / (double) sliderW;
-			setHitboxSize(ratio * MAX_HITBOX);
-			if (hitboxValueButton != null) {
-				hitboxValueButton.setMessage(getHitboxValueLabel());
+		private static boolean toggleState(int i) {
+			return switch (i) {
+				case 0 -> fullbrightEnabled; case 1 -> chestEspEnabled; case 2 -> playerEspEnabled;
+				case 3 -> hitboxEnabled; case 4 -> minimapEnabled; case 5 -> flyEnabled; default -> fastBreakEnabled;
+			};
+		}
+		private static void setToggle(int i, boolean v) {
+			switch (i) {
+				case 0 -> fullbrightEnabled = v; case 1 -> chestEspEnabled = v; case 2 -> playerEspEnabled = v;
+				case 3 -> hitboxEnabled = v; case 4 -> minimapEnabled = v; case 5 -> flyEnabled = v; default -> fastBreakEnabled = v;
 			}
 		}
-
-		@Override
-		public boolean mouseClicked(double mouseX, double mouseY, int button) {
-			if (button == 0 && mouseX >= sliderX && mouseX <= sliderX + sliderW
-					&& mouseY >= sliderY && mouseY <= sliderY + sliderH) {
-				draggingHitbox = true;
-				updateHitboxFromMouse(mouseX);
-				return true;
-			}
-			return super.mouseClicked(mouseX, mouseY, button);
+		private static Text label(String t, String e, boolean on) {
+			return Text.literal(tr(t, e) + ": " + (on ? tr("Açık", "On") : tr("Kapalı", "Off")));
+		}
+		private static Text hbLabel() {
+			return Text.literal(String.format(Locale.US, tr("Vuruş Kutusu Sınırı: %.2f / 10.00", "Hitbox Limit: %.2f / 10.00"), hitboxSize));
 		}
 
-		@Override
-		public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
-			if (button == 0 && draggingHitbox) {
-				updateHitboxFromMouse(mouseX);
-				return true;
-			}
-			return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
+		private void updateSlider(double mx) {
+			setHitboxSize(((mx - sx) / sw) * MAX_HITBOX);
+			if (hbBtn != null) hbBtn.setMessage(hbLabel());
 		}
+		@Override public boolean mouseClicked(double mx, double my, int btn) {
+			if (btn == 0 && mx >= sx && mx <= sx + sw && my >= sy && my <= sy + sh) { dragging = true; updateSlider(mx); return true; }
+			return super.mouseClicked(mx, my, btn);
+		}
+		@Override public boolean mouseDragged(double mx, double my, int btn, double dx, double dy) {
+			if (btn == 0 && dragging) { updateSlider(mx); return true; }
+			return super.mouseDragged(mx, my, btn, dx, dy);
+		}
+		@Override public boolean mouseReleased(double mx, double my, int btn) {
+			if (btn == 0 && dragging) { dragging = false; return true; }
+			return super.mouseReleased(mx, my, btn);
+		}
+		@Override public void tick() { super.tick(); bgTicks++; }
+		@Override public void render(DrawContext ctx, int mx, int my, float delta) {
+			ctx.fill(0, 0, width, height, 0xCC0D111A);
+			ctx.drawCenteredTextWithShadow(textRenderer, Text.literal(tr("ArwenClient Menü", "ArwenClient Menu")), width / 2, height / 2 - 58, 0xFFFFFF);
+			ctx.fill(sx, sy, sx + sw, sy + sh, 0xCC1E2430);
+			ctx.fill(sx, sy, sx + (int) Math.round((hitboxSize / MAX_HITBOX) * sw), sy + sh, 0xFF34C759);
+			ctx.drawCenteredTextWithShadow(textRenderer, Text.literal(String.format(Locale.US, tr("Sınır: %.2f", "Limit: %.2f"), hitboxSize)), sx + sw / 2, sy + 6, 0xFFFFFF);
+			super.render(ctx, mx, my, delta);
+		}
+		@Override public boolean shouldPause() { return false; }
+	}
 
-		@Override
-		public boolean shouldPause() {
-			return false;
+	private static final class ArwenSettingsScreen extends Screen {
+		private ArwenSettingsScreen() { super(Text.literal(tr("Ayarlar", "Settings"))); }
+		@Override protected void init() {
+			clearChildren();
+			int cx = (width - 220) / 2, y = height / 2 - 20;
+			addDrawableChild(ButtonWidget.builder(Text.literal(tr("Dil: Türkçe", "Language: English")), b -> {
+				language = language == Language.TR ? Language.EN : Language.TR; init();
+			}).dimensions(cx, y, 220, 26).build());
+			addDrawableChild(ButtonWidget.builder(Text.literal(tr("Geri", "Back")), b -> MinecraftClient.getInstance().setScreen(new ArwenMenuScreen())).dimensions(cx, y + 36, 220, 24).build());
 		}
+		@Override public void render(DrawContext ctx, int mx, int my, float delta) {
+			ctx.fill(0, 0, width, height, 0xCC0D111A);
+			ctx.drawCenteredTextWithShadow(textRenderer, Text.literal(tr("Ayarlar", "Settings")), width / 2, height / 2 - 54, 0xFFFFFF);
+			ctx.drawCenteredTextWithShadow(textRenderer, Text.literal(tr("Görünüm Sınırı: 32 Chunk", "View Limit: 32 Chunks")), width / 2, height / 2 + 54, 0xD0D8E8);
+			super.render(ctx, mx, my, delta);
+		}
+		@Override public boolean shouldPause() { return false; }
 	}
 }

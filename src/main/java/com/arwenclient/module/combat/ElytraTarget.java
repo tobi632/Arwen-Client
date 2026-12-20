@@ -80,4 +80,24 @@ public class ElytraTarget {
         }
     }
 
-    public float[] get
+    public float[] getRotationToTarget(MinecraftClient mc, Entity target) {
+        Vec3d aimPos = (cachedBox != null) ? cachedBox.getCenter() : target.getBoundingBox().getCenter();
+        Vec3d eyePos = mc.player.getEyePos();
+
+        double diffX = aimPos.x - eyePos.x;
+        double diffY = aimPos.y - eyePos.y;
+        double diffZ = aimPos.z - eyePos.z;
+        double diffXZ = Math.sqrt(diffX * diffX + diffZ * diffZ);
+
+        float targetYaw = (float) Math.toDegrees(Math.atan2(diffZ, diffX)) - 90.0f;
+        float targetPitch = (float) -Math.toDegrees(Math.atan2(diffY, diffXZ));
+
+        if (rotationMode == RotationMode.SHARP) {
+            return new float[]{targetYaw, targetPitch};
+        }
+
+        float yaw = mc.player.getYaw() + MathHelper.wrapDegrees(targetYaw - mc.player.getYaw()) * 0.35f;
+        float pitch = mc.player.getPitch() + (targetPitch - mc.player.getPitch()) * 0.35f;
+        return new float[]{yaw, pitch};
+    }
+}

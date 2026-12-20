@@ -106,11 +106,15 @@ public class ArwenClientMod implements ClientModInitializer {
 		setHitboxSize(n > MAX_HITBOX + 1e-9 ? MIN_HITBOX : n);
 	}
 
+	public static double getEffectiveHitboxSize() {
+		return Math.max(DEFAULT_HITBOX, hitboxSize);
+	}
+
 	public static Box getExpandedHitbox(Entity e, Box orig) {
 		if (!hitboxEnabled || !(e instanceof LivingEntity)) return orig;
 		MinecraftClient c = MinecraftClient.getInstance();
 		if (c.player != null && e == c.player) return orig;
-		double s = Math.max(DEFAULT_HITBOX, hitboxSize);
+		double s = getEffectiveHitboxSize();
 		return orig.expand(s * 0.5, Math.min(s * 0.25, 1.5), s * 0.5);
 	}
 
@@ -150,7 +154,9 @@ public class ArwenClientMod implements ClientModInitializer {
 
 	private static void applyFastBreak(MinecraftClient c) {
 		if (!fastBreakEnabled || c.interactionManager == null || c.player == null || c.world == null) return;
-		if (c.options.attackKey.isPressed() && c.crosshairTarget instanceof BlockHitResult hit) {
+		if (c.options.attackKey.isPressed() && c.crosshairTarget != null
+				&& c.crosshairTarget.getType() == HitResult.Type.BLOCK) {
+			BlockHitResult hit = (BlockHitResult) c.crosshairTarget;
 			BlockPos p = hit.getBlockPos(); BlockState s = c.world.getBlockState(p);
 			if (!s.isAir() && s.getHardness(c.world, p) >= 0) {
 				c.interactionManager.updateBlockBreakingProgress(p, hit.getSide());
@@ -296,7 +302,7 @@ public class ArwenClientMod implements ClientModInitializer {
 				final int idx = i;
 				addDrawableChild(ButtonWidget.builder(label(defs[i][0], defs[i][1], toggleState(idx)), b -> {
 					setToggle(idx, !toggleState(idx));
-					b.setMessage(label(defs[idx][0], defs[idx][1], toggleState(idx)));
+					b.setMessage(label(defs[i][0], defs[i][1], toggleState(idx)));
 				}).dimensions(startX + (btnW + gap) * i, y, btnW, 24).build());
 			}
 			sw = Math.min(280, width - 80); sx = (width - sw) / 2; sy = y + 36;

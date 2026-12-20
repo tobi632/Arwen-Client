@@ -40,6 +40,14 @@ public class ArwenClientMod implements ClientModInitializer {
         });
     }
 
+    public static double getEffectiveHitboxSize() {
+        ArwenConfig cfg = ArwenConfig.get();
+        if (!cfg.elytraTargetEnabled) {
+            return 0.0;
+        }
+        return Math.max(0.0, cfg.elytraPredict * 0.25);
+    }
+
     private static void syncConfig(ArwenConfig cfg) {
         ELYTRA_TARGET.enabled = cfg.elytraTargetEnabled;
         ELYTRA_TARGET.predict = cfg.elytraPredict;

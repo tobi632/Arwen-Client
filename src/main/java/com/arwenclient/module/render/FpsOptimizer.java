@@ -4,6 +4,8 @@ import com.arwenclient.config.ArwenConfig;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.CloudRenderMode;
 
+import java.lang.reflect.Method;
+
 public class FpsOptimizer {
     public static void apply(MinecraftClient mc) {
         if (mc == null || mc.options == null) return;
@@ -58,23 +60,26 @@ public class FpsOptimizer {
 
     private static void trySetMinimalParticlesOption(MinecraftClient mc) {
         try {
-            var option = mc.options.getParticles();
-            Object current = option.getValue();
-            Class<?> enumClass = current.getClass();
-            Object[] constants = enumClass.getEnumConstants();
+            Object option = mc.options.getParticles();
+            Method getValueMethod = option.getClass().getMethod("getValue");
+            Object current = getValueMethod.invoke(option);
+            if (current == null) return;
+
+            Object[] constants = current.getClass().getEnumConstants();
             if (constants == null) return;
 
             for (Object constant : constants) {
                 String name = constant.toString().toUpperCase();
                 if (name.contains("MINIMAL") || name.contains("DECREASED")) {
-                    @SuppressWarnings("unchecked")
-                    var castOption = (net.minecraft.client.option.SimpleOption<Object>) option;
-                    castOption.setValue(constant);
-                    return;
+                    for (Method m : option.getClass().getMethods()) {
+                        if (m.getName().equals("setValue") && m.getParameterCount() == 1) {
+                            m.invoke(option, constant);
+                            return;
+                        }
+                    }
                 }
             }
         } catch (Throwable ignored) {
         }
     }
 }
-

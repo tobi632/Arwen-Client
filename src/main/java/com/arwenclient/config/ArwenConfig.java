@@ -9,7 +9,9 @@ import java.nio.file.Path;
 
 public class ArwenConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("arwenclient.json");
+    private static final Path CONFIG_PATH = FabricLoader.getInstance()
+            .getConfigDir()
+            .resolve("arwenclient.json");
     private static ArwenConfig instance;
 
     public boolean elytraTargetEnabled = false;
@@ -21,8 +23,8 @@ public class ArwenConfig {
     public boolean fpsOptimizerEnabled = true;
     public boolean disableClouds = true;
     public boolean disableEntityShadows = true;
-    public boolean disableParticles = false;
     public boolean disableAo = true;
+    public boolean disableParticles = false;
     public int biomeBlendRadius = 0;
 
     public String language = "en";
@@ -40,24 +42,42 @@ public class ArwenConfig {
                 String json = Files.readString(CONFIG_PATH);
                 ArwenConfig cfg = GSON.fromJson(json, ArwenConfig.class);
                 if (cfg != null) {
-                    if (cfg.language == null || (!cfg.language.equals("tr") && !cfg.language.equals("en"))) {
-                        cfg.language = "en";
-                    }
+                    cfg.normalize();
+                    instance = cfg;
                     return cfg;
                 }
             }
         } catch (Exception ignored) {
         }
         ArwenConfig cfg = new ArwenConfig();
+        cfg.normalize();
         cfg.save();
+        instance = cfg;
         return cfg;
     }
 
     public void save() {
         try {
+            normalize();
             Files.createDirectories(CONFIG_PATH.getParent());
             Files.writeString(CONFIG_PATH, GSON.toJson(this));
         } catch (Exception ignored) {
+        }
+    }
+
+    private void normalize() {
+        if (elytraTargetRange <= 0.0 || Double.isNaN(elytraTargetRange) || Double.isInfinite(elytraTargetRange)) {
+            elytraTargetRange = 64.0;
+        }
+        if (biomeBlendRadius < 0) {
+            biomeBlendRadius = 0;
+        } else if (biomeBlendRadius > 7) {
+            biomeBlendRadius = 7;
+        }
+        if (language == null || (!language.equalsIgnoreCase("tr") && !language.equalsIgnoreCase("en"))) {
+            language = "en";
+        } else {
+            language = language.toLowerCase();
         }
     }
 }

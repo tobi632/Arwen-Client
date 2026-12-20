@@ -288,7 +288,7 @@ public class ArwenClientMod implements ClientModInitializer {
 			addDrawableChild(ButtonWidget.builder(Text.literal(tr("Ayarlar", "Settings")),
 					b -> MinecraftClient.getInstance().setScreen(new ArwenSettingsScreen())).dimensions(width - 114, 10, 104, 22).build());
 
-			String[][] defs = {
+			final String[][] defs = {
 				{ "Tam Parlaklık", "Fullbright" },
 				{ "Sandık Görünümü", "Chest ESP" },
 				{ "Oyuncu Görünümü", "Player ESP" },
@@ -300,9 +300,11 @@ public class ArwenClientMod implements ClientModInitializer {
 			int gap = 4, btnW = Math.min(108, (width - 24 - gap * 6) / 7), startX = (width - (btnW * 7 + gap * 6)) / 2, y = height / 2 - 28;
 			for (int i = 0; i < defs.length; i++) {
 				final int idx = i;
-				addDrawableChild(ButtonWidget.builder(label(defs[i][0], defs[i][1], toggleState(idx)), b -> {
+				final String trLabel = defs[i][0];
+				final String enLabel = defs[i][1];
+				addDrawableChild(ButtonWidget.builder(label(trLabel, enLabel, toggleState(idx)), b -> {
 					setToggle(idx, !toggleState(idx));
-					b.setMessage(label(defs[i][0], defs[i][1], toggleState(idx)));
+					b.setMessage(label(trLabel, enLabel, toggleState(idx)));
 				}).dimensions(startX + (btnW + gap) * i, y, btnW, 24).build());
 			}
 			sw = Math.min(280, width - 80); sx = (width - sw) / 2; sy = y + 36;

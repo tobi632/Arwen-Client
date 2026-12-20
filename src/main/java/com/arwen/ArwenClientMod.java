@@ -7,7 +7,6 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
-import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.entity.BarrelBlockEntity;
 import net.minecraft.block.entity.BlockEntity;
@@ -32,7 +31,6 @@ import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.text.Text;
-import net.minecraft.util.ActionResult;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
@@ -60,11 +58,12 @@ public class ArwenClientMod implements ClientModInitializer {
 	private static KeyBinding menuKey;
 	public static Language language = Language.TR;
 	public static boolean fullbrightEnabled = false, chestEspEnabled = true, playerEspEnabled = true;
-	public static boolean hitboxEnabled = false, minimapEnabled = true, flyEnabled = false, fastBreakEnabled = true;
+	public static boolean hitboxEnabled = false, minimapEnabled = true, flyEnabled = false, fastBreakEnabled = false;
 	public static double hitboxSize = DEFAULT_HITBOX;
 
 	private static Double previousGamma = null;
 	private static int flyTicks = 0, mapTicks = 0, lastX = Integer.MIN_VALUE, lastZ = Integer.MIN_VALUE;
+	private static BlockPos lastBreakPos = null;
 	private static final int MAP_SIZE = 72, MAP_R = MAP_SIZE / 2;
 	private static final int[] mapColors = new int[MAP_SIZE * MAP_SIZE];
 
@@ -78,17 +77,6 @@ public class ArwenClientMod implements ClientModInitializer {
 				if (c.player != null && c.currentScreen == null) c.setScreen(new ArwenMenuScreen());
 			}
 			applyFullbright(c); applyFly(c); applyFastBreak(c); updateMap(c);
-		});
-
-		AttackBlockCallback.EVENT.register((p, w, h, pos, dir) -> {
-			if (w.isClient() && fastBreakEnabled && p != null) {
-				BlockState s = w.getBlockState(pos);
-				MinecraftClient c = MinecraftClient.getInstance();
-				if (!s.isAir() && s.getHardness(w, pos) >= 0 && c.interactionManager != null) {
-					c.interactionManager.updateBlockBreakingProgress(pos, dir);
-				}
-			}
-			return ActionResult.PASS;
 		});
 
 		WorldRenderEvents.AFTER_ENTITIES.register(this::renderThroughWalls);
@@ -153,16 +141,28 @@ public class ArwenClientMod implements ClientModInitializer {
 	}
 
 	private static void applyFastBreak(MinecraftClient c) {
-		if (!fastBreakEnabled || c.interactionManager == null || c.player == null || c.world == null) return;
-		if (c.options.attackKey.isPressed() && c.crosshairTarget != null
-				&& c.crosshairTarget.getType() == HitResult.Type.BLOCK) {
-			BlockHitResult hit = (BlockHitResult) c.crosshairTarget;
-			BlockPos p = hit.getBlockPos(); BlockState s = c.world.getBlockState(p);
-			if (!s.isAir() && s.getHardness(c.world, p) >= 0) {
-				c.interactionManager.updateBlockBreakingProgress(p, hit.getSide());
-				c.interactionManager.updateBlockBreakingProgress(p, hit.getSide());
-			}
+		if (!fastBreakEnabled || c.interactionManager == null || c.player == null || c.world == null) {
+			lastBreakPos = null;
+			return;
 		}
+		if (!c.options.attackKey.isPressed() || c.crosshairTarget == null
+				|| c.crosshairTarget.getType() != HitResult.Type.BLOCK) {
+			lastBreakPos = null;
+			return;
+		}
+		BlockHitResult hit = (BlockHitResult) c.crosshairTarget;
+		BlockPos p = hit.getBlockPos();
+		BlockState s = c.world.getBlockState(p);
+		if (s.isAir() || s.getHardness(c.world, p) < 0) {
+			lastBreakPos = null;
+			return;
+		}
+		if (!p.equals(lastBreakPos)) {
+			lastBreakPos = p.toImmutable();
+			c.interactionManager.attackBlock(p, hit.getSide());
+			return;
+		}
+		c.interactionManager.updateBlockBreakingProgress(p, hit.getSide());
 	}
 
 	private static boolean isContainer(BlockEntity be) {

@@ -7,6 +7,9 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.entity.BarrelBlockEntity;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.ChestBlockEntity;
 import net.minecraft.block.entity.EnderChestBlockEntity;
@@ -29,6 +32,7 @@ import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.text.Text;
+import net.minecraft.util.ActionResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.ChunkPos;
@@ -45,17 +49,26 @@ import java.util.List;
 import java.util.Locale;
 
 public class ArwenClientMod implements ClientModInitializer {
+	public enum Language {
+		TR,
+		EN
+	}
+
 	public static final double MIN_HITBOX = 0.0;
 	public static final double MAX_HITBOX = 10.0;
 	public static final double DEFAULT_HITBOX = 1.00;
+	public static final int MAX_ESP_CHUNKS = 32;
+	public static final double MAX_ESP_DISTANCE = MAX_ESP_CHUNKS * 16.0;
 
 	private static KeyBinding menuKey;
+	public static Language language = Language.TR;
 	public static boolean fullbrightEnabled = false;
-	public static boolean chestEspEnabled = false;
-	public static boolean playerEspEnabled = false;
+	public static boolean chestEspEnabled = true;
+	public static boolean playerEspEnabled = true;
 	public static boolean hitboxEnabled = false;
 	public static boolean minimapEnabled = true;
 	public static boolean flyEnabled = false;
+	public static boolean fastBreakEnabled = true;
 	public static double hitboxSize = DEFAULT_HITBOX;
 
 	private static Double previousGamma = null;
@@ -85,11 +98,29 @@ public class ArwenClientMod implements ClientModInitializer {
 			}
 			applyFullbright(client);
 			applyFly(client);
+			applyFastBreak(client);
 			updateMinimapCache(client);
+		});
+
+		AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> {
+			if (world.isClient() && fastBreakEnabled && player != null) {
+				BlockState state = world.getBlockState(pos);
+				if (!state.isAir() && state.getHardness(world, pos) >= 0) {
+					MinecraftClient client = MinecraftClient.getInstance();
+					if (client.interactionManager != null) {
+						client.interactionManager.updateBlockBreakingProgress(pos, direction);
+					}
+				}
+			}
+			return ActionResult.PASS;
 		});
 
 		WorldRenderEvents.AFTER_ENTITIES.register(this::renderThroughWalls);
 		HudRenderCallback.EVENT.register((context, tickCounter) -> renderMinimapHud(context));
+	}
+
+	public static String tr(String trText, String enText) {
+		return language == Language.EN ? enText : trText;
 	}
 
 	public static void setHitboxSize(double value) {
@@ -179,6 +210,22 @@ public class ArwenClientMod implements ClientModInitializer {
 		}
 	}
 
+	private static void applyFastBreak(MinecraftClient client) {
+		if (!fastBreakEnabled || client.interactionManager == null || client.player == null || client.world == null) {
+			return;
+		}
+		if (client.options.attackKey.isPressed() && client.crosshairTarget != null
+				&& client.crosshairTarget.getType() == net.minecraft.util.hit.HitResult.Type.BLOCK) {
+			var blockHit = (net.minecraft.util.hit.BlockHitResult) client.crosshairTarget;
+			BlockPos pos = blockHit.getBlockPos();
+			BlockState state = client.world.getBlockState(pos);
+			if (!state.isAir() && state.getHardness(client.world, pos) >= 0) {
+				client.interactionManager.updateBlockBreakingProgress(pos, blockHit.getSide());
+				client.interactionManager.updateBlockBreakingProgress(pos, blockHit.getSide());
+			}
+		}
+	}
+
 	private static void updateMinimapCache(MinecraftClient client) {
 		if (!minimapEnabled || client.world == null || client.player == null) {
 			return;
@@ -241,7 +288,7 @@ public class ArwenClientMod implements ClientModInitializer {
 		int cz = y0 + MAP_RADIUS;
 
 		if (chestEspEnabled) {
-			int chunkRadius = 3;
+			int chunkRadius = Math.min(MAX_ESP_CHUNKS, 6);
 			ChunkPos center = client.player.getChunkPos();
 			for (int cxChunk = center.x - chunkRadius; cxChunk <= center.x + chunkRadius; cxChunk++) {
 				for (int czChunk = center.z - chunkRadius; czChunk <= center.z + chunkRadius; czChunk++) {
@@ -250,7 +297,7 @@ public class ArwenClientMod implements ClientModInitializer {
 						continue;
 					}
 					for (BlockEntity be : chunk.getBlockEntities().values()) {
-						if (be instanceof ChestBlockEntity || be instanceof EnderChestBlockEntity) {
+						if (isTrackedContainer(be)) {
 							int dx = be.getPos().getX() - client.player.getBlockX();
 							int dz = be.getPos().getZ() - client.player.getBlockZ();
 							if (Math.abs(dx) < MAP_RADIUS && Math.abs(dz) < MAP_RADIUS) {
@@ -276,6 +323,12 @@ public class ArwenClientMod implements ClientModInitializer {
 		context.fill(cx - 2, cz - 2, cx + 2, cz + 2, 0xFFFFFFFF);
 	}
 
+	private static boolean isTrackedContainer(BlockEntity be) {
+		return be instanceof ChestBlockEntity
+				|| be instanceof EnderChestBlockEntity
+				|| be instanceof BarrelBlockEntity;
+	}
+
 	private void renderThroughWalls(WorldRenderContext context) {
 		MinecraftClient client = MinecraftClient.getInstance();
 		ClientWorld world = client.world;
@@ -285,22 +338,26 @@ public class ArwenClientMod implements ClientModInitializer {
 
 		List<Box> chestBoxes = new ArrayList<>();
 		if (chestEspEnabled) {
-			int radius = 5;
 			ChunkPos center = client.player.getChunkPos();
-			for (int cx = center.x - radius; cx <= center.x + radius; cx++) {
-				for (int cz = center.z - radius; cz <= center.z + radius; cz++) {
+			double maxDistSq = MAX_ESP_DISTANCE * MAX_ESP_DISTANCE;
+			for (int cx = center.x - MAX_ESP_CHUNKS; cx <= center.x + MAX_ESP_CHUNKS; cx++) {
+				for (int cz = center.z - MAX_ESP_CHUNKS; cz <= center.z + MAX_ESP_CHUNKS; cz++) {
 					WorldChunk chunk = world.getChunkManager().getWorldChunk(cx, cz, false);
 					if (chunk == null) {
 						continue;
 					}
 					for (BlockEntity be : chunk.getBlockEntities().values()) {
-						if (be instanceof ChestBlockEntity || be instanceof EnderChestBlockEntity) {
-							BlockPos pos = be.getPos();
-							chestBoxes.add(new Box(
-									pos.getX() + 0.06, pos.getY(), pos.getZ() + 0.06,
-									pos.getX() + 0.94, pos.getY() + 0.88, pos.getZ() + 0.94
-							));
+						if (!isTrackedContainer(be)) {
+							continue;
 						}
+						BlockPos pos = be.getPos();
+						if (pos.getSquaredDistance(client.player.getBlockPos()) > maxDistSq) {
+							continue;
+						}
+						chestBoxes.add(new Box(
+								pos.getX() + 0.05, pos.getY(), pos.getZ() + 0.05,
+								pos.getX() + 0.95, pos.getY() + 0.90, pos.getZ() + 0.95
+						));
 					}
 				}
 			}
@@ -308,11 +365,12 @@ public class ArwenClientMod implements ClientModInitializer {
 
 		List<Box> playerBoxes = new ArrayList<>();
 		List<Box> hitBoxes = new ArrayList<>();
+		double maxEntityDistSq = MAX_ESP_DISTANCE * MAX_ESP_DISTANCE;
 		for (Entity entity : world.getEntities()) {
 			if (entity == client.player) {
 				continue;
 			}
-			if (entity.squaredDistanceTo(client.player) > 128.0 * 128.0) {
+			if (entity.squaredDistanceTo(client.player) > maxEntityDistSq) {
 				continue;
 			}
 			Box baseBox = entity.getBoundingBox();
@@ -337,25 +395,27 @@ public class ArwenClientMod implements ClientModInitializer {
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
 		RenderSystem.disableDepthTest();
+		RenderSystem.depthMask(false);
 		RenderSystem.disableCull();
-		RenderSystem.lineWidth(2.0f);
+		RenderSystem.lineWidth(2.6f);
 		RenderSystem.setShader(ShaderProgramKeys.POSITION_COLOR);
 
 		Tessellator tessellator = Tessellator.getInstance();
 		BufferBuilder buffer = tessellator.begin(VertexFormat.DrawMode.DEBUG_LINES, VertexFormats.POSITION_COLOR);
 
 		for (Box box : chestBoxes) {
-			addBoxLines(buffer, matrix, box, 1.0f, 0.85f, 0.1f, 0.95f);
+			addBoxLines(buffer, matrix, box, 1.0f, 0.85f, 0.08f, 1.0f);
 		}
 		for (Box box : playerBoxes) {
-			addBoxLines(buffer, matrix, box, 1.0f, 0.22f, 0.32f, 0.95f);
+			addBoxLines(buffer, matrix, box, 1.0f, 0.20f, 0.30f, 1.0f);
 		}
 		for (Box box : hitBoxes) {
-			addBoxLines(buffer, matrix, box, 0.2f, 0.95f, 0.45f, 0.90f);
+			addBoxLines(buffer, matrix, box, 0.15f, 0.95f, 0.45f, 0.95f);
 		}
 
 		BufferRenderer.drawWithGlobalProgram(buffer.end());
 
+		RenderSystem.depthMask(true);
 		RenderSystem.enableCull();
 		RenderSystem.enableDepthTest();
 		RenderSystem.disableBlend();
@@ -400,17 +460,26 @@ public class ArwenClientMod implements ClientModInitializer {
 		private ButtonWidget hitboxValueButton;
 
 		private ArwenMenuScreen() {
-			super(Text.literal("ArwenClient Menü"));
+			super(Text.literal(tr("ArwenClient Menü", "ArwenClient Menu")));
 		}
 
 		@Override
 		protected void init() {
-			int count = 6;
+			this.clearChildren();
+			this.title = Text.literal(tr("ArwenClient Menü", "ArwenClient Menu"));
+
+			int topBtnW = 104;
+			this.addDrawableChild(ButtonWidget.builder(
+					Text.literal(tr("Ayarlar", "Settings")),
+					btn -> MinecraftClient.getInstance().setScreen(new ArwenSettingsScreen())
+			).dimensions(this.width - topBtnW - 10, 10, topBtnW, 22).build());
+
+			int count = 7;
 			int gap = 4;
-			int btnW = Math.min(72, (this.width - 24 - gap * (count - 1)) / count);
+			int btnW = Math.min(108, (this.width - 24 - gap * (count - 1)) / count);
 			int totalW = btnW * count + gap * (count - 1);
 			int startX = (this.width - totalW) / 2;
-			int y = this.height / 2 - 26;
+			int y = this.height / 2 - 28;
 
 			this.addDrawableChild(ButtonWidget.builder(getFullbrightLabel(), btn -> {
 				fullbrightEnabled = !fullbrightEnabled;
@@ -442,17 +511,23 @@ public class ArwenClientMod implements ClientModInitializer {
 				btn.setMessage(getFlyLabel());
 			}).dimensions(startX + (btnW + gap) * 5, y, btnW, 24).build());
 
-			sliderW = Math.min(260, this.width - 80);
+			this.addDrawableChild(ButtonWidget.builder(getFastBreakLabel(), btn -> {
+				fastBreakEnabled = !fastBreakEnabled;
+				btn.setMessage(getFastBreakLabel());
+			}).dimensions(startX + (btnW + gap) * 6, y, btnW, 24).build());
+
+			sliderW = Math.min(280, this.width - 80);
 			sliderX = (this.width - sliderW) / 2;
-			sliderY = y + 34;
+			sliderY = y + 36;
 
 			hitboxValueButton = this.addDrawableChild(ButtonWidget.builder(getHitboxValueLabel(), btn -> {
 				cycleHitboxSize();
 				btn.setMessage(getHitboxValueLabel());
 			}).dimensions(sliderX, sliderY + 26, sliderW, 20).build());
 
-			this.addDrawableChild(ButtonWidget.builder(Text.literal("Kapat"), btn ->
-					MinecraftClient.getInstance().setScreen(null)
+			this.addDrawableChild(ButtonWidget.builder(
+					Text.literal(tr("Kapat", "Close")),
+					btn -> MinecraftClient.getInstance().setScreen(null)
 			).dimensions((this.width - 140) / 2, sliderY + 54, 140, 22).build());
 		}
 
@@ -485,76 +560,4 @@ public class ArwenClientMod implements ClientModInitializer {
 		}
 
 		@Override
-		public boolean mouseReleased(double mouseX, double mouseY, int button) {
-			if (button == 0 && draggingHitbox) {
-				draggingHitbox = false;
-				return true;
-			}
-			return super.mouseReleased(mouseX, mouseY, button);
-		}
-
-		private static Text getFullbrightLabel() {
-			return Text.literal("FB:" + (fullbrightEnabled ? "ON" : "OFF"));
-		}
-
-		private static Text getChestEspLabel() {
-			return Text.literal("Sand:" + (chestEspEnabled ? "ON" : "OFF"));
-		}
-
-		private static Text getPlayerEspLabel() {
-			return Text.literal("Ins:" + (playerEspEnabled ? "ON" : "OFF"));
-		}
-
-		private static Text getHitboxToggleLabel() {
-			return Text.literal("HB:" + (hitboxEnabled ? "ON" : "OFF"));
-		}
-
-		private static Text getMinimapLabel() {
-			return Text.literal("Map:" + (minimapEnabled ? "ON" : "OFF"));
-		}
-
-		private static Text getFlyLabel() {
-			return Text.literal("Fly:" + (flyEnabled ? "ON" : "OFF"));
-		}
-
-		private static Text getHitboxValueLabel() {
-			return Text.literal(String.format(Locale.US, "Hitbox Sınır: %.2f / 10.00 (Tıkla)", hitboxSize));
-		}
-
-		@Override
-		public void tick() {
-			super.tick();
-			bgTicks++;
-		}
-
-		@Override
-		public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-			VideoBackground.render(context, this.width, this.height, bgTicks);
-			context.drawCenteredTextWithShadow(
-					this.textRenderer,
-					this.title,
-					this.width / 2,
-					this.height / 2 - 54,
-					0xFFFFFF
-			);
-
-			context.fill(sliderX, sliderY, sliderX + sliderW, sliderY + sliderH, 0xCC1E2430);
-			int fillW = (int) Math.round((hitboxSize / MAX_HITBOX) * sliderW);
-			context.fill(sliderX, sliderY, sliderX + fillW, sliderY + sliderH, 0xFF34C759);
-			context.drawCenteredTextWithShadow(
-					this.textRenderer,
-					Text.literal(String.format(Locale.US, "Sınır: %.2f", hitboxSize)),
-					sliderX + sliderW / 2,
-					sliderY + 6,
-					0xFFFFFF
-			);
-
-			super.render(context, mouseX, mouseY, delta);
-		}
-
-		@Override
-		public boolean shouldPause() {
-			return false;
-		}
-	}
-}
+		public b

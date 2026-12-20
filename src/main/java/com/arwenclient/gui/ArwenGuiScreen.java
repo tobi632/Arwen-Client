@@ -11,7 +11,7 @@ public class ArwenGuiScreen extends Screen {
     private final Screen parent;
 
     public ArwenGuiScreen(Screen parent) {
-        super(Text.literal("ArwenClient"));
+        super(Text.translatable("screen.arwenclient.title"));
         this.parent = parent;
     }
 
@@ -19,52 +19,97 @@ public class ArwenGuiScreen extends Screen {
     protected void init() {
         ArwenConfig cfg = ArwenConfig.get();
         MinecraftClient mc = MinecraftClient.getInstance();
+        boolean tr = "tr".equalsIgnoreCase(cfg.language);
+
         int centerX = this.width / 2 - 100;
-        int y = this.height / 4;
+        int y = this.height / 5;
 
         addDrawableChild(ButtonWidget.builder(
-                Text.literal("ElytraTarget: " + (cfg.elytraTargetEnabled ? "ACIK" : "KAPALI")),
+                Text.literal((tr ? "Dil / Language: " : "Language / Dil: ") + (tr ? "TR" : "EN")),
+                btn -> {
+                    cfg.language = tr ? "en" : "tr";
+                    cfg.save();
+                    applyMinecraftLocale(mc, cfg.language);
+                    this.clearAndInit();
+                }).dimensions(centerX, y, 200, 20).build());
+
+        y += 24;
+        addDrawableChild(ButtonWidget.builder(
+                Text.literal(label(tr, "Elytra Hedef", "Elytra Target", cfg.elytraTargetEnabled)),
                 btn -> {
                     cfg.elytraTargetEnabled = !cfg.elytraTargetEnabled;
-                    btn.setMessage(Text.literal("ElytraTarget: " + (cfg.elytraTargetEnabled ? "ACIK" : "KAPALI")));
                     cfg.save();
+                    this.clearAndInit();
                 }).dimensions(centerX, y, 200, 20).build());
 
-        y += 26;
+        y += 24;
         addDrawableChild(ButtonWidget.builder(
-                Text.literal("FPS Optimizer: " + (cfg.fpsOptimizerEnabled ? "ACIK" : "KAPALI")),
+                Text.literal(label(tr, "Oto Rotasyon", "Auto Rotation", cfg.elytraApplyRotation)),
+                btn -> {
+                    cfg.elytraApplyRotation = !cfg.elytraApplyRotation;
+                    cfg.save();
+                    this.clearAndInit();
+                }).dimensions(centerX, y, 200, 20).build());
+
+        y += 24;
+        addDrawableChild(ButtonWidget.builder(
+                Text.literal(label(tr, "FPS Optimizasyonu", "FPS Optimizer", cfg.fpsOptimizerEnabled)),
                 btn -> {
                     cfg.fpsOptimizerEnabled = !cfg.fpsOptimizerEnabled;
-                    btn.setMessage(Text.literal("FPS Optimizer: " + (cfg.fpsOptimizerEnabled ? "ACIK" : "KAPALI")));
                     cfg.save();
                     FpsOptimizer.apply(mc);
+                    this.clearAndInit();
                 }).dimensions(centerX, y, 200, 20).build());
 
-        y += 26;
+        y += 24;
         addDrawableChild(ButtonWidget.builder(
-                Text.literal("Bulutlari Kapat: " + (cfg.disableClouds ? "ACIK" : "KAPALI")),
+                Text.literal(label(tr, "Bulutları Kapat", "Disable Clouds", cfg.disableClouds)),
                 btn -> {
                     cfg.disableClouds = !cfg.disableClouds;
-                    btn.setMessage(Text.literal("Bulutlari Kapat: " + (cfg.disableClouds ? "ACIK" : "KAPALI")));
                     cfg.save();
                     FpsOptimizer.apply(mc);
+                    this.clearAndInit();
                 }).dimensions(centerX, y, 200, 20).build());
 
-        y += 26;
+        y += 24;
         addDrawableChild(ButtonWidget.builder(
-                Text.literal("Golgeleri Kapat: " + (cfg.disableEntityShadows ? "ACIK" : "KAPALI")),
+                Text.literal(label(tr, "Gölgeleri Kapat", "Disable Shadows", cfg.disableEntityShadows)),
                 btn -> {
                     cfg.disableEntityShadows = !cfg.disableEntityShadows;
-                    btn.setMessage(Text.literal("Golgeleri Kapat: " + (cfg.disableEntityShadows ? "ACIK" : "KAPALI")));
                     cfg.save();
                     FpsOptimizer.apply(mc);
+                    this.clearAndInit();
                 }).dimensions(centerX, y, 200, 20).build());
 
-        y += 26;
+        y += 24;
         addDrawableChild(ButtonWidget.builder(
-                Text.literal("Geri"),
+                Text.literal(label(tr, "Yumuşak Işık (AO) Kapat", "Disable AO", cfg.disableAo)),
+                btn -> {
+                    cfg.disableAo = !cfg.disableAo;
+                    cfg.save();
+                    FpsOptimizer.apply(mc);
+                    this.clearAndInit();
+                }).dimensions(centerX, y, 200, 20).build());
+
+        y += 24;
+        addDrawableChild(ButtonWidget.builder(
+                Text.literal(tr ? "Geri" : "Back"),
                 btn -> this.close()
         ).dimensions(centerX, y, 200, 20).build());
+    }
+
+    private static String label(boolean tr, String trText, String enText, boolean state) {
+        String name = tr ? trText : enText;
+        String val = tr ? (state ? "AÇIK" : "KAPALI") : (state ? "ON" : "OFF");
+        return name + ": " + val;
+    }
+
+    private static void applyMinecraftLocale(MinecraftClient mc, String lang) {
+        if (mc == null || mc.getLanguageManager() == null) return;
+        try {
+            mc.getLanguageManager().setLanguage("tr".equalsIgnoreCase(lang) ? "tr_tr" : "en_us");
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override

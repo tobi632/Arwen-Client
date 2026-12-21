@@ -2,11 +2,12 @@
   "schemaVersion": 1,
   "id": "arwenclient",
   "version": "${version}",
-  "name": "ArwenClient",
-  "description": "Fabric 1.21.4 client utilities, FPS optimizer, and Elytra target.",
+  "name": "Arwen Client",
+  "description": "Fabric 1.21.4 client utilities, FPS optimizer, and Elytra target assist.",
   "authors": [
     "tobi632"
   ],
+  "contact": {},
   "license": "MIT",
   "environment": "client",
   "entrypoints": {

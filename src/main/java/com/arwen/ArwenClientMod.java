@@ -1,4 +1,4 @@
-package com.arwen;
+package com.arwenclient;
 
 import com.arwenclient.config.ArwenConfig;
 import com.arwenclient.gui.ArwenGuiScreen;

@@ -3,11 +3,10 @@
   "id": "arwenclient",
   "version": "${version}",
   "name": "Arwen Client",
-  "description": "Fabric 1.21.4 client utilities, FPS optimizer, and Elytra target assist.",
+  "description": "Fabric 1.21.4 client utilities for MojoLauncher.",
   "authors": [
     "tobi632"
   ],
-  "contact": {},
   "license": "MIT",
   "environment": "client",
   "entrypoints": {

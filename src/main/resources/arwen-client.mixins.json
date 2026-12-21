@@ -1,10 +1,26 @@
 {
-  "required": true,
-  "minVersion": "0.8",
-  "package": "com.arwen.mixin",
-  "compatibilityLevel": "JAVA_21",
-  "client": [],
-  "injectors": {
-    "defaultRequire": 1
+  "schemaVersion": 1,
+  "id": "arwenclient",
+  "version": "${version}",
+  "name": "Arwen Client",
+  "description": "Fabric 1.21.4 client utilities for MojoLauncher.",
+  "authors": [
+    "tobi632"
+  ],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.arwenclient.ArwenClientMod"
+    ]
+  },
+  "mixins": [
+    "arwenclient.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.4",
+    "java": ">=21",
+    "fabric-api": "*"
   }
 }

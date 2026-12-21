@@ -24,46 +24,58 @@ public class ArwenClientMod implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        ArwenConfig cfg = ArwenConfig.get();
-        syncConfig(cfg);
+        try {
+            ArwenConfig cfg = ArwenConfig.get();
+            syncConfig(cfg);
 
-        openGuiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.arwenclient.gui",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_RIGHT_SHIFT,
-                "category.arwenclient"
-        ));
+            openGuiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                    "key.arwenclient.gui",
+                    InputUtil.Type.KEYSYM,
+                    GLFW.GLFW_KEY_RIGHT_SHIFT,
+                    "category.arwenclient"
+            ));
 
-        ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (client.player == null || client.world == null) return;
+            ClientTickEvents.END_CLIENT_TICK.register(client -> {
+                if (client.player == null || client.world == null) return;
 
-            while (openGuiKey.wasPressed()) {
-                client.setScreen(new ArwenGuiScreen(client.currentScreen));
-            }
+                while (openGuiKey.wasPressed()) {
+                    client.setScreen(new ArwenGuiScreen(client.currentScreen));
+                }
 
-            ArwenConfig currentCfg = ArwenConfig.get();
-            syncConfig(currentCfg);
+                ArwenConfig currentCfg = ArwenConfig.get();
+                syncConfig(currentCfg);
 
-            Entity target = selectBestElytraTarget(client, currentCfg.elytraTargetRange);
-            ELYTRA_TARGET.tick(client, target);
+                Entity target = selectBestElytraTarget(client, currentCfg.elytraTargetRange);
+                ELYTRA_TARGET.tick(client, target);
 
-            if (currentCfg.elytraTargetEnabled && currentCfg.elytraApplyRotation && target != null) {
-                applyRotationToPlayer(client, target);
-            }
+                if (currentCfg.elytraTargetEnabled && currentCfg.elytraApplyRotation && target != null) {
+                    applyRotationToPlayer(client, target);
+                }
 
-            FpsOptimizer.apply(client);
-        });
+                try {
+                    FpsOptimizer.apply(client);
+                } catch (Throwable ignored) {
+                }
+            });
+        } catch (Throwable t) {
+            t.printStackTrace();
+        }
     }
 
     public static double getEffectiveHitboxSize() {
-        ArwenConfig cfg = ArwenConfig.get();
-        if (!cfg.elytraTargetEnabled) {
+        try {
+            ArwenConfig cfg = ArwenConfig.get();
+            if (cfg == null || !cfg.elytraTargetEnabled) {
+                return 0.0;
+            }
+            return cfg.elytraPredict ? 0.25 : 0.0;
+        } catch (Throwable ignored) {
             return 0.0;
         }
-        return cfg.elytraPredict ? 0.25 : 0.0;
     }
 
     private static void syncConfig(ArwenConfig cfg) {
+        if (cfg == null) return;
         ELYTRA_TARGET.enabled = cfg.elytraTargetEnabled;
         ELYTRA_TARGET.predict = cfg.elytraPredict ? 1.0f : 0.0f;
         ELYTRA_TARGET.visual = cfg.elytraVisual;

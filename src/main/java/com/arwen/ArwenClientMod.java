@@ -1,4 +1,4 @@
-package com.arwenclient;
+package com.arwen;
 
 import com.arwenclient.config.ArwenConfig;
 import com.arwenclient.gui.ArwenGuiScreen;
@@ -15,6 +15,8 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.util.math.MathHelper;
 import org.lwjgl.glfw.GLFW;
+
+import java.lang.reflect.Method;
 
 public class ArwenClientMod implements ClientModInitializer {
     public static final ElytraTarget ELYTRA_TARGET = new ElytraTarget();
@@ -81,8 +83,7 @@ public class ArwenClientMod implements ClientModInitializer {
             double distSq = mc.player.squaredDistanceTo(entity);
             if (distSq > maxDistSq) continue;
 
-            double anglePenalty = getYawDeltaToEntity(mc, entity) * 2.0;
-            double score = Math.sqrt(distSq) + anglePenalty;
+            double score = Math.sqrt(distSq) + getYawDeltaToEntity(mc, entity) * 2.0;
             if (score < bestScore) {
                 bestScore = score;
                 bestTarget = entity;
@@ -112,7 +113,7 @@ public class ArwenClientMod implements ClientModInitializer {
     }
 
     private static void applyRotationToPlayer(MinecraftClient mc, Entity target) {
-        float[] rot = ELYTRA_TARGET.getRotationToTarget(mc, target);
+        float[] rot = resolveRotation(mc, target);
         if (rot == null || rot.length < 2) return;
 
         float targetYaw = rot[0];
@@ -123,5 +124,25 @@ public class ArwenClientMod implements ClientModInitializer {
 
         mc.player.setYaw(smoothedYaw);
         mc.player.setPitch(smoothedPitch);
+    }
+
+    private static float[] resolveRotation(MinecraftClient mc, Entity target) {
+        try {
+            Method m = ELYTRA_TARGET.getClass().getMethod("getRotationToTarget", MinecraftClient.class, Entity.class);
+            Object res = m.invoke(ELYTRA_TARGET, mc, target);
+            if (res instanceof float[] arr && arr.length >= 2) {
+                return arr;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        double dx = target.getX() - mc.player.getX();
+        double dy = (target.getY() + target.getHeight() * 0.5) - (mc.player.getY() + mc.player.getEyeHeight(mc.player.getPose()));
+        double dz = target.getZ() - mc.player.getZ();
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+
+        float yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
+        float pitch = (float) (-Math.toDegrees(Math.atan2(dy, horiz)));
+        return new float[]{yaw, pitch};
     }
 }

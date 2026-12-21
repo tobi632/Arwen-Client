@@ -1,4 +1,4 @@
-package com.arwenclient.mixin;
+package com.arwen.mixin;
 
 import com.arwenclient.ArwenClientMod;
 import net.minecraft.entity.Entity;
@@ -11,9 +11,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public class EntityHitboxMixin {
     @Inject(method = "getTargetingMargin", at = @At("RETURN"), cancellable = true)
     private void arwen$expandHitbox(CallbackInfoReturnable<Float> cir) {
-        float extra = (float) (ArwenClientMod.getEffectiveHitboxSize() * 0.25);
-        if (extra > 0.0f) {
-            cir.setReturnValue(cir.getReturnValue() + extra);
+        double extra = ArwenClientMod.getEffectiveHitboxSize();
+        if (extra > 0.0) {
+            cir.setReturnValue((float) (cir.getReturnValueF() + extra));
         }
     }
 }
+

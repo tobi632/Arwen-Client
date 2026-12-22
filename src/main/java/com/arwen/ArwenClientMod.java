@@ -19,29 +19,31 @@ public class ArwenClientMod implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        toggleKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.arwenclient.toggle",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_RIGHT_SHIFT,
-                "category.arwenclient"
-        ));
+        try {
+            toggleKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                    "key.arwenclient.toggle",
+                    InputUtil.Type.KEYSYM,
+                    GLFW.GLFW_KEY_RIGHT_SHIFT,
+                    "category.arwenclient"
+            ));
 
-        ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (client.player == null || client.world == null || toggleKey == null) {
-                return;
-            }
+            ClientTickEvents.END_CLIENT_TICK.register(client -> {
+                if (client.player == null || client.world == null || toggleKey == null) {
+                    return;
+                }
+                while (toggleKey.wasPressed()) {
+                    enabled = !enabled;
+                    client.player.sendMessage(
+                            Text.literal("ArwenClient: " + (enabled ? "ON" : "OFF")),
+                            true
+                    );
+                }
+            });
 
-            while (toggleKey.wasPressed()) {
-                enabled = !enabled;
-                client.player.sendMessage(
-                        Text.literal("ArwenClient: " + (enabled ? "ON" : "OFF")),
-                        true
-                );
-                LOGGER.info("ArwenClient state changed: {}", enabled);
-            }
-        });
-
-        LOGGER.info("ArwenClient initialized");
+            LOGGER.info("ArwenClient initialized");
+        } catch (Throwable t) {
+            LOGGER.error("ArwenClient init failed", t);
+        }
     }
 
     public static boolean isEnabled() {

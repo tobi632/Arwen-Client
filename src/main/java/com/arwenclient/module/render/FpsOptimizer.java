@@ -1,85 +1,54 @@
-package com.arwenclient.module.render;
+package com.arwenclient;
 
-import com.arwenclient.config.ArwenConfig;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.option.CloudRenderMode;
+import net.minecraft.client.option.GameOptions;
+import net.minecraft.client.option.ParticlesMode;
 
-import java.lang.reflect.Method;
+public final class FpsOptimizer {
+    private static int tickCounter = 0;
 
-public class FpsOptimizer {
-    public static void apply(MinecraftClient mc) {
-        if (mc == null || mc.options == null) return;
-        ArwenConfig cfg = ArwenConfig.get();
-        if (!cfg.fpsOptimizerEnabled) return;
-
-        if (cfg.disableClouds) {
-            trySetCloudRenderModeOff(mc);
-        }
-        if (cfg.disableEntityShadows) {
-            trySetEntityShadows(mc, false);
-        }
-        if (cfg.disableAo) {
-            trySetAmbientOcclusion(mc, false);
-        }
-
-        int clampedBlend = Math.max(0, Math.min(7, cfg.biomeBlendRadius));
-        trySetBiomeBlendRadius(mc, clampedBlend);
-
-        if (cfg.disableParticles) {
-            trySetMinimalParticlesOption(mc);
-        }
+    private FpsOptimizer() {
     }
 
-    private static void trySetCloudRenderModeOff(MinecraftClient mc) {
-        try {
-            mc.options.getCloudRenderMode().setValue(CloudRenderMode.OFF);
-        } catch (Throwable ignored) {
+    public static void applySafePreset(MinecraftClient client) {
+        if (client == null || client.options == null) {
+            return;
         }
+        GameOptions opts = client.options;
+        opts.getEntityShadows().setValue(false);
+        opts.getParticles().setValue(ParticlesMode.MINIMAL);
+        opts.getAo().setValue(false);
+        opts.getBobView().setValue(false);
+
+        int view = opts.getViewDistance().getValue();
+        if (view > 8) {
+            opts.getViewDistance().setValue(8);
+        }
+
+        int sim = opts.getSimulationDistance().getValue();
+        if (sim > 6) {
+            opts.getSimulationDistance().setValue(6);
+        }
+
+        opts.write();
     }
 
-    private static void trySetEntityShadows(MinecraftClient mc, boolean value) {
-        try {
-            mc.options.getEntityShadows().setValue(value);
-        } catch (Throwable ignored) {
+    public static void onClientTick(MinecraftClient client) {
+        if (client == null || client.player == null || client.world == null) {
+            return;
         }
-    }
-
-    private static void trySetAmbientOcclusion(MinecraftClient mc, boolean value) {
-        try {
-            mc.options.getAo().setValue(value);
-        } catch (Throwable ignored) {
+        tickCounter++;
+        if (tickCounter < 200) {
+            return;
         }
-    }
+        tickCounter = 0;
 
-    private static void trySetBiomeBlendRadius(MinecraftClient mc, int radius) {
-        try {
-            mc.options.getBiomeBlendRadius().setValue(radius);
-        } catch (Throwable ignored) {
+        GameOptions opts = client.options;
+        if (opts == null) {
+            return;
         }
-    }
-
-    private static void trySetMinimalParticlesOption(MinecraftClient mc) {
-        try {
-            Object option = mc.options.getParticles();
-            Method getValueMethod = option.getClass().getMethod("getValue");
-            Object current = getValueMethod.invoke(option);
-            if (current == null) return;
-
-            Object[] constants = current.getClass().getEnumConstants();
-            if (constants == null) return;
-
-            for (Object constant : constants) {
-                String name = constant.toString().toUpperCase();
-                if (name.contains("MINIMAL") || name.contains("DECREASED")) {
-                    for (Method m : option.getClass().getMethods()) {
-                        if (m.getName().equals("setValue") && m.getParameterCount() == 1) {
-                            m.invoke(option, constant);
-                            return;
-                        }
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
+        if (opts.getParticles().getValue() != ParticlesMode.MINIMAL) {
+            opts.getParticles().setValue(ParticlesMode.MINIMAL);
         }
     }
 }

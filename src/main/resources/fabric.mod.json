@@ -3,7 +3,7 @@
   "id": "arwenclient",
   "version": "${version}",
   "name": "Arwen Client",
-  "description": "Fabric 1.21.4 client mod.",
+  "description": "Minimal Fabric 1.21.4 client mod.",
   "authors": [
     "tobi632"
   ],

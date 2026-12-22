@@ -1,52 +1,54 @@
 package com.arwenclient;
 
-import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.text.Text;
-import org.lwjgl.glfw.GLFW;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.option.GameOptions;
+import net.minecraft.client.option.ParticlesMode;
 
-public class ArwenClientMod implements ClientModInitializer {
-    public static final String MOD_ID = "arwenclient";
-    public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+public final class FpsOptimizer {
+    private static int tickCounter = 0;
 
-    private static KeyBinding toggleKey;
-    private static boolean enabled = true;
-
-    @Override
-    public void onInitializeClient() {
-        try {
-            toggleKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                    "key.arwenclient.toggle",
-                    InputUtil.Type.KEYSYM,
-                    GLFW.GLFW_KEY_RIGHT_SHIFT,
-                    "category.arwenclient"
-            ));
-
-            ClientTickEvents.END_CLIENT_TICK.register(client -> {
-                if (client.player == null || client.world == null || toggleKey == null) {
-                    return;
-                }
-                while (toggleKey.wasPressed()) {
-                    enabled = !enabled;
-                    client.player.sendMessage(
-                            Text.literal("ArwenClient: " + (enabled ? "ON" : "OFF")),
-                            true
-                    );
-                }
-            });
-
-            LOGGER.info("ArwenClient initialized");
-        } catch (Throwable t) {
-            LOGGER.error("ArwenClient init failed", t);
-        }
+    private FpsOptimizer() {
     }
 
-    public static boolean isEnabled() {
-        return enabled;
+    public static void applySafePreset(MinecraftClient client) {
+        if (client == null || client.options == null) {
+            return;
+        }
+        GameOptions opts = client.options;
+        opts.getEntityShadows().setValue(false);
+        opts.getParticles().setValue(ParticlesMode.MINIMAL);
+        opts.getAo().setValue(false);
+        opts.getBobView().setValue(false);
+
+        int view = opts.getViewDistance().getValue();
+        if (view > 8) {
+            opts.getViewDistance().setValue(8);
+        }
+
+        int sim = opts.getSimulationDistance().getValue();
+        if (sim > 6) {
+            opts.getSimulationDistance().setValue(6);
+        }
+
+        opts.write();
+    }
+
+    public static void onClientTick(MinecraftClient client) {
+        if (client == null || client.player == null || client.world == null) {
+            return;
+        }
+        tickCounter++;
+        if (tickCounter < 200) {
+            return;
+        }
+        tickCounter = 0;
+
+        GameOptions opts = client.options;
+        if (opts == null) {
+            return;
+        }
+        if (opts.getParticles().getValue() != ParticlesMode.MINIMAL) {
+            opts.getParticles().setValue(ParticlesMode.MINIMAL);
+        }
     }
 }

@@ -16,26 +16,29 @@ public class ArwenClickGuiScreen extends Screen {
         super(Text.literal("ArwenClient Menu"));
     }
 
+    private void rebuild() {
+        this.clearChildren();
+        this.init();
+    }
+
     @Override
     protected void init() {
         int left = this.width / 2 - 140;
         int top = 40;
 
-        // Sol kolon: AutoTotem (Sol tik: Ac/Kapa, Sag tik: Ayarlar)
         addDrawableChild(ButtonWidget.builder(
                 Text.literal("AutoTotem: " + (ArwenClientMod.AUTO_TOTEM.isEnabled() ? "ON" : "OFF") + " [R-Click]"),
                 btn -> {
                     ArwenClientMod.AUTO_TOTEM.setEnabled(!ArwenClientMod.AUTO_TOTEM.isEnabled());
-                    clearAndInit();
+                    rebuild();
                 }
         ).dimensions(left, top, 135, 22).build());
 
-        // Sag kolon: ElytraTarget (Sol tik: Ac/Kapa, Sag tik: Ayarlar)
         addDrawableChild(ButtonWidget.builder(
                 Text.literal("ElytraTarget: " + (ArwenClientMod.ELYTRA_TARGET.isEnabled() ? "ON" : "OFF") + " [R-Click]"),
                 btn -> {
                     ArwenClientMod.ELYTRA_TARGET.setEnabled(!ArwenClientMod.ELYTRA_TARGET.isEnabled());
-                    clearAndInit();
+                    rebuild();
                 }
         ).dimensions(left + 145, top, 135, 22).build());
 
@@ -45,28 +48,28 @@ public class ArwenClickGuiScreen extends Screen {
 
             addDrawableChild(ButtonWidget.builder(Text.literal("SAFE (2s)"), b -> {
                 at.setMode(AutoTotem.Mode.SAFE);
-                clearAndInit();
+                rebuild();
             }).dimensions(left, y, 43, 20).build());
 
             addDrawableChild(ButtonWidget.builder(Text.literal("CPVP (1s)"), b -> {
                 at.setMode(AutoTotem.Mode.CPVP);
-                clearAndInit();
+                rebuild();
             }).dimensions(left + 46, y, 43, 20).build());
 
             addDrawableChild(ButtonWidget.builder(Text.literal("HARD (1ms)"), b -> {
                 at.setMode(AutoTotem.Mode.HARD);
-                clearAndInit();
+                rebuild();
             }).dimensions(left + 92, y, 43, 20).build());
 
             y += 24;
-            addDrawableChild(ButtonWidget.builder(Text.literal("Delay -500ms"), b -> {
+            addDrawableChild(ButtonWidget.builder(Text.literal("-500ms"), b -> {
                 at.setDelayMs(at.getDelayMs() - 500L);
-                clearAndInit();
+                rebuild();
             }).dimensions(left, y, 66, 20).build());
 
-            addDrawableChild(ButtonWidget.builder(Text.literal("Delay +500ms"), b -> {
+            addDrawableChild(ButtonWidget.builder(Text.literal("+500ms"), b -> {
                 at.setDelayMs(at.getDelayMs() + 500L);
-                clearAndInit();
+                rebuild();
             }).dimensions(left + 69, y, 66, 20).build());
 
             y += 24;
@@ -74,7 +77,7 @@ public class ArwenClickGuiScreen extends Screen {
                     Text.literal("Pop 1ms: " + (at.isInstantAfterPop() ? "ON" : "OFF")),
                     b -> {
                         at.setInstantAfterPop(!at.isInstantAfterPop());
-                        clearAndInit();
+                        rebuild();
                     }
             ).dimensions(left, y, 135, 20).build());
         }
@@ -88,19 +91,19 @@ public class ArwenClickGuiScreen extends Screen {
                     b -> {
                         ElytraTarget.RotationMode[] values = ElytraTarget.RotationMode.values();
                         et.setRotationMode(values[(et.getRotationMode().ordinal() + 1) % values.length]);
-                        clearAndInit();
+                        rebuild();
                     }
             ).dimensions(left + 145, y, 135, 20).build());
 
             y += 24;
             addDrawableChild(ButtonWidget.builder(Text.literal("Predict -1t"), b -> {
                 et.setPredictionTicks(et.getPredictionTicks() - 1.0);
-                clearAndInit();
+                rebuild();
             }).dimensions(left + 145, y, 66, 20).build());
 
             addDrawableChild(ButtonWidget.builder(Text.literal("Predict +1t"), b -> {
                 et.setPredictionTicks(et.getPredictionTicks() + 1.0);
-                clearAndInit();
+                rebuild();
             }).dimensions(left + 214, y, 66, 20).build());
         }
     }
@@ -110,15 +113,15 @@ public class ArwenClickGuiScreen extends Screen {
         int left = this.width / 2 - 140;
         int top = 40;
 
-        if (button == 1) { // Sag tik ile ayarlari ac/kapa
+        if (button == 1) {
             if (mouseX >= left && mouseX <= left + 135 && mouseY >= top && mouseY <= top + 22) {
                 totemSettingsOpen = !totemSettingsOpen;
-                clearAndInit();
+                rebuild();
                 return true;
             }
             if (mouseX >= left + 145 && mouseX <= left + 280 && mouseY >= top && mouseY <= top + 22) {
                 elytraSettingsOpen = !elytraSettingsOpen;
-                clearAndInit();
+                rebuild();
                 return true;
             }
         }
@@ -134,18 +137,17 @@ public class ArwenClickGuiScreen extends Screen {
         int left = this.width / 2 - 140;
         context.drawTextWithShadow(
                 this.textRenderer,
-                "Totem: " + at.getMode().name() + " | " + at.getDelayMs() + "ms (1ms-10000ms)",
+                "Totem: " + at.getMode().name() + " | " + at.getDelayMs() + "ms",
                 left,
                 16,
                 0x00FFAA
         );
         context.drawTextWithShadow(
                 this.textRenderer,
-                "Elytra: " + et.getRotationMode().name() + " | Predict: " + et.getPredictionTicks() + "t",
+                "Elytra: " + et.getRotationMode().name() + " | " + et.getPredictionTicks() + "t",
                 left + 145,
                 16,
                 0x55FFFF
         );
     }
 }
-

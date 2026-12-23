@@ -1,7 +1,7 @@
 {
   "required": true,
   "minVersion": "0.8",
-  "package": "com.arwen.mixin",
+  "package": "com.arwenclient.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [],
   "injectors": {

@@ -1,0 +1,9 @@
+{
+  "category.arwenclient": "Arwen Client",
+  "key.arwenclient.menu": "Menüyü Aç",
+  "arwenclient.gui.title": "Arwen Client Menü",
+  "arwenclient.gui.language": "Dil: TR",
+  "arwenclient.gui.autototem": "AutoTotem",
+  "arwenclient.gui.elytratarget": "ElytraTarget",
+  "arwenclient.gui.bypass": "Bypass"
+}

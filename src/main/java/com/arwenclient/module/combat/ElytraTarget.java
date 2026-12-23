@@ -1,103 +1,136 @@
 package com.arwenclient.module.combat;
 
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.PlayerListEntry;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.math.Box;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
 public class ElytraTarget {
     public enum RotationMode {
-        SHARP,
+        PREDICTIVE,
+        DIRECT,
         SMOOTH
     }
 
-    public boolean enabled = true;
-    public float predict = 2.0f;
-    public RotationMode rotationMode = RotationMode.SHARP;
-    public boolean autoNauq = true;
-    public int nauqDelay = 250;
-    public float nauqMaxSpeed = 0.9f;
-    public boolean visual = true;
+    private boolean enabled = false;
+    private RotationMode rotationMode = RotationMode.PREDICTIVE;
+    private double range = 6.5;
+    private double predictionTicks = 6.0; // Hedefin nereye gidecegini onceden tahmin etme
+    private float turnSpeed = 0.45f;
+    private LivingEntity currentTarget;
 
-    private volatile Box cachedBox;
-    private long lastNauqTime = 0L;
-
-    public Box getPredictedBox() {
-        return cachedBox;
+    public boolean isEnabled() {
+        return enabled;
     }
 
-    public void onDisable() {
-        cachedBox = null;
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
     }
 
-    public boolean isActive(MinecraftClient mc, Entity target) {
-        if (!enabled || mc.player == null || mc.world == null) return false;
-        if (target == null || !target.isAlive()) return false;
-        if (!mc.player.isGliding()) return false;
-        return target instanceof LivingEntity living && living.isGliding();
+    public RotationMode getRotationMode() {
+        return rotationMode;
     }
 
-    public void tick(MinecraftClient mc, Entity target) {
-        if (!isActive(mc, target)) {
-            cachedBox = null;
+    public void setRotationMode(RotationMode rotationMode) {
+        this.rotationMode = rotationMode;
+    }
+
+    public double getRange() {
+        return range;
+    }
+
+    public void setRange(double range) {
+        this.range = Math.max(2.0, Math.min(16.0, range));
+    }
+
+    public double getPredictionTicks() {
+        return predictionTicks;
+    }
+
+    public void setPredictionTicks(double predictionTicks) {
+        this.predictionTicks = Math.max(0.0, Math.min(20.0, predictionTicks));
+    }
+
+    public float getTurnSpeed() {
+        return turnSpeed;
+    }
+
+    public void setTurnSpeed(float turnSpeed) {
+        this.turnSpeed = Math.max(0.05f, Math.min(1.0f, turnSpeed));
+    }
+
+    public LivingEntity getCurrentTarget() {
+        return currentTarget;
+    }
+
+    public void tick(MinecraftClient client) {
+        if (!enabled || client == null || client.player == null || client.world == null) {
+            currentTarget = null;
+            return;
+        }
+        if (!client.player.isGliding()) {
+            currentTarget = null;
             return;
         }
 
-        double dx = target.getX() - target.prevX;
-        double dy = target.getY() - target.prevY;
-        double dz = target.getZ() - target.prevZ;
-        double realSpeed = Math.sqrt(dx * dx + dy * dy + dz * dz);
-
-        if (realSpeed <= 0.45) {
-            cachedBox = null;
+        LivingEntity target = findBestTarget(client);
+        currentTarget = target;
+        if (target == null) {
             return;
         }
 
-        int latency = 50;
-        if (mc.getNetworkHandler() != null) {
-            PlayerListEntry entry = mc.getNetworkHandler().getPlayerListEntry(mc.player.getUuid());
-            if (entry != null) {
-                latency = MathHelper.clamp(entry.getLatency(), 5, 300);
-            }
-        }
-
-        double pingTicks = latency / 50.0;
-        double effectiveOffset = realSpeed * pingTicks * predict;
-
-        Vec3d delta = new Vec3d(dx / realSpeed, dy / realSpeed, dz / realSpeed)
-                .multiply(effectiveOffset);
-
-        cachedBox = target.getBoundingBox().offset(delta);
-
-        if (autoNauq && realSpeed <= nauqMaxSpeed) {
-            long now = System.currentTimeMillis();
-            if (now - lastNauqTime >= nauqDelay) {
-                lastNauqTime = now;
-            }
-        }
+        Vec3d predictedPos = predictPosition(target, predictionTicks);
+        aimAt(client.player, predictedPos);
     }
 
-    public float[] getRotationToTarget(MinecraftClient mc, Entity target) {
-        Vec3d aimPos = (cachedBox != null) ? cachedBox.getCenter() : target.getBoundingBox().getCenter();
-        Vec3d eyePos = mc.player.getEyePos();
+    private LivingEntity findBestTarget(MinecraftClient client) {
+        LivingEntity best = null;
+        double bestDistSq = range * range;
 
-        double diffX = aimPos.x - eyePos.x;
-        double diffY = aimPos.y - eyePos.y;
-        double diffZ = aimPos.z - eyePos.z;
-        double diffXZ = Math.sqrt(diffX * diffX + diffZ * diffZ);
-
-        float targetYaw = (float) Math.toDegrees(Math.atan2(diffZ, diffX)) - 90.0f;
-        float targetPitch = (float) -Math.toDegrees(Math.atan2(diffY, diffXZ));
-
-        if (rotationMode == RotationMode.SHARP) {
-            return new float[]{targetYaw, targetPitch};
+        for (Entity e : client.world.getEntities()) {
+            if (!(e instanceof PlayerEntity player)) {
+                continue;
+            }
+            if (player == client.player || !player.isAlive() || player.isSpectator()) {
+                continue;
+            }
+            double distSq = client.player.squaredDistanceTo(player);
+            if (distSq <= bestDistSq) {
+                bestDistSq = distSq;
+                best = player;
+            }
         }
+        return best;
+    }
 
-        float yaw = mc.player.getYaw() + MathHelper.wrapDegrees(targetYaw - mc.player.getYaw()) * 0.35f;
-        float pitch = mc.player.getPitch() + (targetPitch - mc.player.getPitch()) * 0.35f;
-        return new float[]{yaw, pitch};
+    private Vec3d predictPosition(LivingEntity target, double ticks) {
+        Vec3d pos = target.getPos().add(0.0, target.getHeight() * 0.55, 0.0);
+        Vec3d vel = target.getVelocity();
+        double gravityDrop = target.isGliding() ? 0.0 : -0.02 * ticks;
+        return pos.add(vel.x * ticks, vel.y * ticks + gravityDrop, vel.z * ticks);
+    }
+
+    private void aimAt(PlayerEntity self, Vec3d targetPos) {
+        Vec3d eye = self.getEyePos();
+        double dx = targetPos.x - eye.x;
+        double dy = targetPos.y - eye.y;
+        double dz = targetPos.z - eye.z;
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+
+        float targetYaw = (float) (MathHelper.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f;
+        float targetPitch = (float) (-(MathHelper.atan2(dy, horiz) * (180.0 / Math.PI)));
+
+        float factor = rotationMode == RotationMode.DIRECT ? 1.0f : turnSpeed;
+        float newYaw = self.getYaw() + MathHelper.wrapDegrees(targetYaw - self.getYaw()) * factor;
+        float newPitch = MathHelper.clamp(
+                self.getPitch() + MathHelper.wrapDegrees(targetPitch - self.getPitch()) * factor,
+                -90.0f,
+                90.0f
+        );
+
+        self.setYaw(newYaw);
+        self.setPitch(newPitch);
     }
 }

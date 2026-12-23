@@ -3,6 +3,7 @@ package com.arwenclient;
 import com.arwenclient.gui.ArwenClickGuiScreen;
 import com.arwenclient.module.combat.AutoTotem;
 import com.arwenclient.module.combat.ElytraTarget;
+import com.arwenclient.module.misc.BypassManager;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -18,6 +19,7 @@ public class ArwenClientMod implements ClientModInitializer {
 
     public static final AutoTotem AUTO_TOTEM = new AutoTotem();
     public static final ElytraTarget ELYTRA_TARGET = new ElytraTarget();
+    public static final BypassManager BYPASS = new BypassManager();
 
     private static KeyBinding menuKey;
 
@@ -43,6 +45,6 @@ public class ArwenClientMod implements ClientModInitializer {
             ELYTRA_TARGET.tick(client);
         });
 
-        LOGGER.info("ArwenClient loaded with Right-Shift GUI, AutoTotem and Predictive ElytraTarget.");
+        LOGGER.info("ArwenClient initialized (TR/EN, AutoTotem, ElytraTarget, Bypass).");
     }
 }

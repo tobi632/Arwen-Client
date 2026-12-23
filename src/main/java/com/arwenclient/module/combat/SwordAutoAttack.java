@@ -1,6 +1,5 @@
 package com.arwenclient.module.combat;
 
-import com.arwenclient.ArwenClientMod;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerInventory;
@@ -8,6 +7,8 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.Hand;
+
+import java.util.concurrent.ThreadLocalRandom;
 
 public class SwordAutoAttack {
     private boolean enabled = true;
@@ -101,25 +102,20 @@ public class SwordAutoAttack {
             inv.selectedSlot = swordSlot;
         }
 
-        // 1.9+ combat cooldown uyumu (yaklasik tam sarj / dengeli vurus araligi)
         float cooldown = client.player.getAttackCooldownProgress(0.5f);
         if (cooldown < 0.92f) {
             return;
         }
 
         long now = System.currentTimeMillis();
-        long minIntervalMs = ArwenClientMod.ANTI_CHEAT_BYPASS.getMode().name().equals("LEGIT") ? 650L : 560L;
+        long jitterMs = ThreadLocalRandom.current().nextLong(0L, 45L);
+        long minIntervalMs = 580L + jitterMs;
         if (now - lastAttackMs < minIntervalMs) {
-            return;
-        }
-
-        if (!ArwenClientMod.ANTI_CHEAT_BYPASS.canSendInventoryClick(minIntervalMs, lastAttackMs)) {
             return;
         }
 
         client.interactionManager.attackEntity(client.player, target);
         client.player.swingHand(Hand.MAIN_HAND);
-        ArwenClientMod.ANTI_CHEAT_BYPASS.recordAction();
         lastAttackMs = now;
     }
 
@@ -134,3 +130,4 @@ public class SwordAutoAttack {
         previousSlot = -1;
     }
 }
+
